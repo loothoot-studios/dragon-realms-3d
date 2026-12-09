@@ -1,7 +1,7 @@
 const SKY_COLOR = 0x050712;
 const FOG_COLOR = 0x060918;
 const HEMI_SKY_COLOR = 0x3b5296;
-const HEMI_GROUND_COLOR = 0x0c101e;
+const HEMI_GROUND_COLOR = 0x16223d;
 const MOON_COLOR = 0x94b0ff;
 const SHADOW_MAP_SIZE = 1024;
 const SHADOW_RANGE = 110;
@@ -38,7 +38,7 @@ export function createNightLighting(THREE, scene, config, initialProfile) {
 
   const hemiLight =
     typeof THREE.HemisphereLight === 'function'
-      ? new THREE.HemisphereLight(HEMI_SKY_COLOR, HEMI_GROUND_COLOR, 0.9)
+      ? new THREE.HemisphereLight(HEMI_SKY_COLOR, HEMI_GROUND_COLOR, 1.15)
       : null;
   if (hemiLight && scene && typeof scene.add === 'function') {
     scene.add(hemiLight);
@@ -46,7 +46,7 @@ export function createNightLighting(THREE, scene, config, initialProfile) {
 
   const moonLight =
     typeof THREE.DirectionalLight === 'function'
-      ? new THREE.DirectionalLight(MOON_COLOR, 0.72)
+      ? new THREE.DirectionalLight(MOON_COLOR, 0.85)
       : null;
 
   if (moonLight) {

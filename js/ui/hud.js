@@ -221,7 +221,7 @@ export function createHud() {
 
     const cx = w * 0.5;
     const cy = h * 0.54;
-    const radius = Math.max(24, Math.min(w, h) * 0.45);
+    const radius = Math.max(24, Math.min(w, h) * 0.46);
     const ratio = clamp(rpm / Math.max(1000, maxRpm), 0, 1);
     const activeAngle = TACHO_START_ANGLE + TACHO_SWEEP * ratio;
     const redlineStart = TACHO_START_ANGLE + TACHO_SWEEP * 0.82;
@@ -259,7 +259,7 @@ export function createHud() {
 
     // Tick marks (8 segments)
     const tickCount = 8;
-    const innerR = radius - 11;
+    const innerR = radius - 10;
     const outerR = radius - 4;
     g.lineWidth = 1.5;
     for (let i = 0; i <= tickCount; i++) {
@@ -275,7 +275,7 @@ export function createHud() {
     }
 
     // Needle tip accent near active angle
-    const tipInner = radius - 13;
+    const tipInner = radius - 10;
     const tipOuter = radius + 2;
     const cosN = Math.cos(activeAngle);
     const sinN = Math.sin(activeAngle);

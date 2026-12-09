@@ -60,8 +60,10 @@ export function createCarModel(THREE, visual = DEFAULT_VISUAL, qualityProfile = 
   const bodyMat = new THREE.MeshStandardMaterial({
     color: bodyTex ? 0xffffff : currentVisual.bodyColor,
     map: bodyTex,
-    metalness: 0.72,
-    roughness: 0.24,
+    metalness: 0.42,
+    roughness: 0.28,
+    emissive: currentVisual.bodyColor,
+    emissiveIntensity: 0.10,
   });
   disposablesMat.push(bodyMat);
 
@@ -82,8 +84,9 @@ export function createCarModel(THREE, visual = DEFAULT_VISUAL, qualityProfile = 
     const gctx = gc.getContext('2d');
     if (gctx) {
       const rg = gctx.createRadialGradient(32, 32, 2, 32, 32, 32);
-      rg.addColorStop(0, 'rgba(255,255,255,0.95)');
-      rg.addColorStop(0.55, 'rgba(255,255,255,0.35)');
+      rg.addColorStop(0, 'rgba(255,255,255,1)');
+      rg.addColorStop(0.45, 'rgba(255,255,255,0.58)');
+      rg.addColorStop(0.78, 'rgba(255,255,255,0.18)');
       rg.addColorStop(1, 'rgba(255,255,255,0)');
       gctx.fillStyle = rg;
       gctx.fillRect(0, 0, 64, 64);
@@ -96,7 +99,7 @@ export function createCarModel(THREE, visual = DEFAULT_VISUAL, qualityProfile = 
     map: glowTex,
     vertexColors: true,
     transparent: true,
-    opacity: 0.85,
+    opacity: 0.95,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
@@ -155,8 +158,8 @@ export function createCarModel(THREE, visual = DEFAULT_VISUAL, qualityProfile = 
   const lightsB = createTriBuilder();
   lightsB.pushTaperBox(-0.78, -0.46, 0.46, 0.56, -2.16, -2.06, 1.0, 0, 0, 0.92, 0.98, 1.0, 'none');
   lightsB.pushTaperBox(0.46, 0.78, 0.46, 0.56, -2.16, -2.06, 1.0, 0, 0, 0.92, 0.98, 1.0, 'none');
-  lightsB.pushTaperBox(-0.88, -0.82, 0.13, 0.17, -0.92, 0.92, 1.0, 0, 0, ugRgb[0], ugRgb[1], ugRgb[2], 'none');
-  lightsB.pushTaperBox(0.82, 0.88, 0.13, 0.17, -0.92, 0.92, 1.0, 0, 0, ugRgb[0], ugRgb[1], ugRgb[2], 'none');
+  lightsB.pushTaperBox(-0.94, -0.86, 0.11, 0.155, -0.94, 0.94, 1.0, 0, 0, ugRgb[0], ugRgb[1], ugRgb[2], 'none');
+  lightsB.pushTaperBox(0.86, 0.94, 0.11, 0.155, -0.94, 0.94, 1.0, 0, 0, ugRgb[0], ugRgb[1], ugRgb[2], 'none');
   const lightsGeom = lightsB.build(THREE, false);
   disposablesGeom.push(lightsGeom);
   chassisGroup.add(new THREE.Mesh(lightsGeom, lightsMat));
@@ -170,7 +173,7 @@ export function createCarModel(THREE, visual = DEFAULT_VISUAL, qualityProfile = 
   chassisGroup.add(new THREE.Mesh(brakeGeom, lightsMat));
 
   // Ground underglow halo
-  const underglowGeom = new THREE.PlaneGeometry(2.5, 4.9);
+  const underglowGeom = new THREE.PlaneGeometry(2.85, 5.25);
   underglowGeom.rotateX(-Math.PI * 0.5);
   const ugCount = underglowGeom.attributes.position.count;
   const ugColors = new Float32Array(ugCount * 3);
@@ -182,7 +185,7 @@ export function createCarModel(THREE, visual = DEFAULT_VISUAL, qualityProfile = 
   underglowGeom.setAttribute('color', new THREE.BufferAttribute(ugColors, 3));
   disposablesGeom.push(underglowGeom);
   const underglowPlane = new THREE.Mesh(underglowGeom, fxMat);
-  underglowPlane.position.set(0, 0.03, 0);
+  underglowPlane.position.set(0, 0.035, 0);
   root.add(underglowPlane);
 
   // Twin nitro exhaust cones
@@ -262,6 +265,9 @@ export function createCarModel(THREE, visual = DEFAULT_VISUAL, qualityProfile = 
       bodyTex.needsUpdate = true;
     } else if (!bodyTex && bodyMat.color && typeof bodyMat.color.setHex === 'function') {
       bodyMat.color.setHex(currentVisual.bodyColor);
+    }
+    if (bodyMat.emissive && typeof bodyMat.emissive.setHex === 'function') {
+      bodyMat.emissive.setHex(currentVisual.bodyColor);
     }
 
     kitMesh.visible = currentVisual.bodyKitLevel > 0;
