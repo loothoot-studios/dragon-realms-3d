@@ -8,36 +8,22 @@ import { createInput } from './core/input.js';
 import { createPerfMonitor } from './core/perfMonitor.js';
 import { createEngine } from './core/engine.js';
 
-/*
- * Hooks de integración para Hito 1 (se habilitarán cuando cada dominio entregue su módulo):
- *
- * [mundo-mapa]
- * import { createWorld } from './world/chunkManager.js';
- *
- * [fisica-auto]
- * import { createPlayerCar } from './vehicle/carController.js';
- * import { createChaseCamera } from './camera/chaseCamera.js';
- *
- * [ui-qa]
- * import { createHud } from './ui/hud.js';
- * import { createTouchControls } from './ui/touchControls.js';
- */
+import { createWorld } from './world/chunkManager.js';
+import { createPlayerCar } from './vehicle/carController.js';
+import { createChaseCamera } from './camera/chaseCamera.js';
+import { createHud } from './ui/hud.js';
+import { createTouchControls } from './ui/touchControls.js';
 
 /**
  * Registers domain systems on the engine in deterministic update order.
- * Extend this function as milestone domains are integrated.
  * @param {ReturnType<typeof createEngine>} engine - Core engine instance.
  */
 function registerDomainSystems(engine) {
-  void engine;
-  /*
-   * Orden recomendado de registro (Hito 1):
-   * 1. engine.registerSystem('world', createWorld());
-   * 2. engine.registerSystem('playerCar', createPlayerCar());
-   * 3. engine.registerSystem('chaseCamera', createChaseCamera());
-   * 4. engine.registerSystem('hud', createHud());
-   * 5. engine.registerSystem('touchControls', createTouchControls());
-   */
+  engine.registerSystem('world', createWorld());
+  engine.registerSystem('playerCar', createPlayerCar());
+  engine.registerSystem('chaseCamera', createChaseCamera());
+  engine.registerSystem('hud', createHud());
+  engine.registerSystem('touchControls', createTouchControls());
 }
 
 /**
@@ -69,10 +55,6 @@ export function bootstrapGame(canvas) {
     state,
     input,
   });
-
-  // Neutral night vantage point while camera/world domains are not yet mounted.
-  engine.camera.position.set(0, 6, 14);
-  engine.camera.lookAt(0, 0, 0);
 
   /** Shared dependency-injection context passed to every system's init(ctx). */
   const ctx = {
@@ -122,6 +104,7 @@ export function bootstrapGame(canvas) {
       bus,
       input,
       config: CONFIG,
+      getSystem: engine.getSystem,
     });
   }
 

@@ -147,11 +147,13 @@ Métodos públicos obligatorios en `WorldSystem`:
     }
     ```
 - `roads`:
-  - `nearestRoad(x, z) -> { nodeId: string, edgeId: string, x: number, z: number, dirX: number, dirZ: number, dist: number, roadWidth: number }`
+  - `nearestRoad(x, z, out?) -> { nodeId: string, edgeId: string, x: number, z: number, dirX: number, dirZ: number, dist: number, roadWidth: number }`
   - `getLanePath(fromId, toId, outPoints?) -> Array<{ x: number, z: number, width: number, speedLimit: number }>`
   - `getGraph() -> { nodes: Array<{ id: string, x: number, z: number, districtId: string }>, edges: Array<{ id: string, from: string, to: string, width: number, lanes: number, districtId: string }> }`
+  - `getSpawnPoint() -> { x: number, y: number, z: number, heading: number }`
 - `getDistrictAt(x, z) -> string`: devuelve el identificador de distrito (p. ej. `'district_1'`).
 - `getSpawnPoint() -> { x: number, y: number, z: number, heading: number }`: garantiza posición sobre calzada válida en Distrito 1 (`y = 0`, `heading` alineado con la vía).
+- `getLoadedChunkCount() -> number` / `getQueuedChunkCount() -> number`: contadores diagnósticos de streaming de chunks.
 
 ---
 
@@ -209,7 +211,7 @@ export function createPlayerCar(options?) -> PlayerCarSystem
 ```
 
 - Implementa `init(ctx)`, `update(dt)`, `render(alpha)`, `dispose()`.
-- Expone `getState()`, `setInput(input)`, `applyVisual(visual)`, `applyStats(stats)`, `reset(position, heading)`.
+- Expone `getState()`, `getLastCollision()`, `setInput(input)`, `applyVisual(visual)`, `applyStats(stats)`, `reset(position, heading)`.
 - Al iniciar `init(ctx)`, consulta `ctx.getSystem('world')?.getSpawnPoint()` si existe.
 - En `update(dt)`, lee `ctx.input.getActions()` cuando el estado es `FREE_ROAM` o `RACE`, consulta `world?.queryColliders(x, z, r, scratch)` y emite `EVENTS.CAR_COLLISION` si `impulse` supera umbral.
 
@@ -242,10 +244,10 @@ export function createChaseCamera(options?) -> ChaseCameraSystem
 
 #### Módulos Hito 1
 
-- **`js/ui/hud.js`**:
-  - `createHud() -> GameSystem`: lee `ctx.getSystem('playerCar')?.getState()` y `ctx.perf.getMetrics()` a ≤ 15 Hz. Escribe en DOM solo cuando el valor cambia. Escucha `EVENTS.DEBUG_TOGGLED`, `EVENTS.DISTRICT_ENTERED`, `EVENTS.STATE_CHANGED`.
-- **`js/ui/touchControls.js`**:
-  - `createTouchControls() -> GameSystem`: renderiza controles táctiles en `#touch-controls` (visible en dispositivos táctiles o `?touch=1`), objetivos ≥ 44 px con `touch-action: none`, y actualiza la entrada vía `ctx.input.setTouchState({ throttle, brake, steer, handbrake, nitro, interact })`.
+- **`js/ui/hud.js`** (registrado en `engine` como `'hud'`):
+  - `createHud() -> GameSystem`: lee `ctx.getSystem('playerCar')?.getState()`, `ctx.getSystem('world')?.getDistrictAt()` y `ctx.perf.getMetrics()` a ≤ 15 Hz. Escribe en DOM solo cuando el valor cambia. Escucha `EVENTS.DEBUG_TOGGLED`, `EVENTS.DISTRICT_ENTERED`, `EVENTS.STATE_CHANGED`, `EVENTS.QUALITY_CHANGED` y `EVENTS.HUD_UPDATE`, e interactúa con `ctx.getSystem('touchControls')` (`isVisible()`, `toggle()`).
+- **`js/ui/touchControls.js`** (registrado en `engine` como `'touchControls'`):
+  - `createTouchControls() -> GameSystem & { setVisible(visible: boolean): boolean, isVisible(): boolean, toggle(): boolean }`: renderiza controles táctiles en `#touch-controls` (visible en dispositivos táctiles o `?touch=1`), objetivos ≥ 44 px con `touch-action: none`, escucha `EVENTS.STATE_CHANGED` y `EVENTS.RACE_AVAILABLE`, y actualiza la entrada vía `ctx.input.setTouchState({ throttle, brake, steer, handbrake, nitro, interact })`.
 
 ---
 

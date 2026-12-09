@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Midnight Districts — Suite de Tests</title>
+  <link rel="icon" href="data:,">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "../js/vendor/three.module.min.js"
+      }
+    }
+  </script>
+  <style>
+    :root {
+      --bg: #050712;
+      --panel: rgba(8, 12, 24, 0.92);
+      --border: rgba(0, 229, 255, 0.4);
+      --cyan: #00e5ff;
+      --lime: #39ff14;
+      --magenta: #ff2a85;
+      --text: #f1f5ff;
+      --muted: #8fa3c7;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 1.5rem;
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.45;
+    }
+
+    .container {
+      max-width: 920px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+
+    header {
+      padding: 1rem 1.25rem;
+      background-color: var(--panel);
+      border: 1.5px solid var(--border);
+      border-radius: 0.625rem;
+      box-shadow: 0 0 6px rgba(0, 229, 255, 0.22);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.25rem;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--cyan);
+    }
+
+    .summary-pill {
+      padding: 0.4rem 0.9rem;
+      border-radius: 999px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-weight: 700;
+      font-size: 0.9rem;
+      border: 1px solid var(--border);
+      background-color: rgba(12, 18, 36, 0.95);
+    }
+
+    .summary-pill.is-pass {
+      border-color: var(--lime);
+      color: var(--lime);
+    }
+
+    .summary-pill.is-fail {
+      border-color: var(--magenta);
+      color: var(--magenta);
+    }
+
+    .suite-card {
+      padding: 0.9rem 1.15rem;
+      background-color: var(--panel);
+      border: 1px solid rgba(143, 163, 199, 0.28);
+      border-radius: 0.625rem;
+    }
+
+    .suite-title {
+      margin: 0 0 0.6rem 0;
+      font-size: 1rem;
+      color: var(--cyan);
+      display: flex;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+
+    .test-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+    }
+
+    .test-item {
+      padding: 0.45rem 0.65rem;
+      border-radius: 0.375rem;
+      background-color: rgba(14, 20, 38, 0.72);
+      font-size: 0.88rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+    }
+
+    .test-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+
+    .badge-pass {
+      color: var(--lime);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-weight: 700;
+    }
+
+    .badge-fail {
+      color: var(--magenta);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-weight: 700;
+    }
+
+    .duration {
+      color: var(--muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.8rem;
+    }
+
+    .error-box {
+      margin: 0;
+      padding: 0.5rem;
+      background-color: rgba(45, 10, 25, 0.75);
+      border-left: 3px solid var(--magenta);
+      color: #ffd5e5;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.78rem;
+      white-space: pre-wrap;
+      overflow-x: auto;
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header>
+      <h1>Midnight Districts — Tests</h1>
+      <div id="test-summary" class="summary-pill">Ejecutando pruebas...</div>
+    </header>
+    <section id="test-results"></section>
+  </main>
+
+  <script type="module">
+    import { runTests } from './testRunner.js';
+
+    const summaryEl = document.getElementById('test-summary');
+    const resultsEl = document.getElementById('test-results');
+
+    async function executeAll() {
+      const importErrors = [];
+      const modules = ['./physics.test.js', './chunks.test.js'];
+
+      for (let i = 0; i < modules.length; i++) {
+        try {
+          await import(modules[i]);
+        } catch (err) {
+          importErrors.push({
+            module: modules[i],
+            error: err && err.stack ? err.stack : String(err),
+          });
+        }
+      }
+
+      const report = await runTests();
+
+      if (importErrors.length > 0) {
+        const importSuite = {
+          name: 'Carga de módulos',
+          passed: 0,
+          failed: importErrors.length,
+          tests: importErrors.map((item) => ({
+            name: `Importar ${item.module}`,
+            passed: false,
+            durationMs: 0,
+            error: item.error,
+          })),
+        };
+        report.suites.unshift(importSuite);
+        report.total += importErrors.length;
+        report.failed += importErrors.length;
+      }
+
+      window.__TEST_RESULTS__ = report;
+
+      const allPassed = report.failed === 0 && report.total > 0;
+      summaryEl.textContent = `${report.passed}/${report.total} pasaron · ${report.failed} fallaron (${report.durationMs.toFixed(1)} ms)`;
+      summaryEl.className = 'summary-pill ' + (allPassed ? 'is-pass' : 'is-fail');
+
+      resultsEl.textContent = '';
+      for (let s = 0; s < report.suites.length; s++) {
+        const suite = report.suites[s];
+        const card = document.createElement('article');
+        card.className = 'suite-card';
+
+        const title = document.createElement('h2');
+        title.className = 'suite-title';
+        const titleLabel = document.createElement('span');
+        titleLabel.textContent = suite.name;
+        const titleCount = document.createElement('span');
+        titleCount.className = suite.failed === 0 ? 'badge-pass' : 'badge-fail';
+        titleCount.textContent = `${suite.passed}/${suite.tests.length}`;
+        title.appendChild(titleLabel);
+        title.appendChild(titleCount);
+        card.appendChild(title);
+
+        const list = document.createElement('ul');
+        list.className = 'test-list';
+
+        for (let t = 0; t < suite.tests.length; t++) {
+          const test = suite.tests[t];
+          const item = document.createElement('li');
+          item.className = 'test-item';
+
+          const head = document.createElement('div');
+          head.className = 'test-head';
+
+          const left = document.createElement('span');
+          const badge = document.createElement('span');
+          badge.className = test.passed ? 'badge-pass' : 'badge-fail';
+          badge.textContent = test.passed ? '[OK] ' : '[FAIL] ';
+          const nameSpan = document.createElement('span');
+          nameSpan.textContent = test.name;
+          left.appendChild(badge);
+          left.appendChild(nameSpan);
+
+          const dur = document.createElement('span');
+          dur.className = 'duration';
+          dur.textContent = test.durationMs.toFixed(1) + ' ms';
+
+          head.appendChild(left);
+          head.appendChild(dur);
+          item.appendChild(head);
+
+          if (!test.passed && test.error) {
+            const errPre = document.createElement('pre');
+            errPre.className = 'error-box';
+            errPre.textContent = test.error;
+            item.appendChild(errPre);
+          }
+
+          list.appendChild(item);
+        }
+
+        card.appendChild(list);
+        resultsEl.appendChild(card);
+      }
+    }
+
+    executeAll();
+  </script>
+</body>
+</html>

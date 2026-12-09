@@ -1,0 +1,462 @@
+/* HUD, tachometer, debug overlay, and multi-touch controls (Milestone 1) */
+
+/* Top-left district + compact perf pill + touch toggle */
+#hud-top-left {
+  position: absolute;
+  top: calc(var(--hud-gap) + var(--safe-top));
+  left: calc(var(--hud-gap) + var(--safe-left));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  pointer-events: none;
+}
+
+.hud-district-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2.35rem;
+  padding: 0.35rem 0.85rem;
+  background: linear-gradient(135deg, rgba(12, 18, 36, 0.92), var(--panel-bg));
+  border: 1px solid var(--neon-cyan);
+  border-left: 3px solid var(--neon-cyan);
+  border-radius: var(--radius-pill);
+  font-size: clamp(0.75rem, 1.8vmin, 0.92rem);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  box-shadow: 0 0 6px rgba(0, 229, 255, 0.28);
+}
+
+.hud-district-dot {
+  width: 0.48rem;
+  height: 0.48rem;
+  border-radius: 50%;
+  background-color: var(--neon-cyan);
+  box-shadow: 0 0 5px var(--neon-cyan);
+  flex-shrink: 0;
+}
+
+.hud-perf-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.35rem;
+  padding: 0.35rem 0.7rem;
+  background-color: var(--panel-bg);
+  border: 1px solid var(--panel-border-muted);
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(0.7rem, 1.5vmin, 0.82rem);
+  color: var(--text-muted);
+}
+
+.hud-perf-fps {
+  color: var(--neon-lime);
+  font-weight: 700;
+}
+
+.hud-perf-quality {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.hud-touch-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0.35rem 0.75rem;
+  background-color: var(--panel-bg);
+  border: 1px solid rgba(255, 42, 133, 0.48);
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  font-size: clamp(0.7rem, 1.45vmin, 0.8rem);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  pointer-events: auto;
+  touch-action: none;
+  transition: transform 0.1s ease-out, opacity 0.15s ease-out;
+}
+
+.hud-touch-toggle.is-active {
+  border-color: var(--neon-cyan);
+  color: var(--neon-cyan);
+  box-shadow: 0 0 6px rgba(0, 229, 255, 0.32);
+}
+
+.hud-touch-toggle:active {
+  transform: scale(0.94);
+}
+
+/* Bottom-right tachometer, digital speed, gear, drift badge & nitro bar */
+#hud-bottom-right {
+  position: absolute;
+  right: calc(var(--hud-gap) + var(--safe-right));
+  bottom: calc(var(--hud-gap) + var(--safe-bottom));
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.45rem;
+  width: clamp(10.5rem, 23vmin, 13.5rem);
+  padding: 0.65rem 0.75rem;
+  background: linear-gradient(160deg, rgba(10, 14, 28, 0.9), var(--panel-bg));
+  border: 1.5px solid var(--panel-border);
+  border-radius: var(--radius-md);
+  box-shadow: 0 0 8px rgba(0, 229, 255, 0.24);
+  pointer-events: none;
+}
+
+#hud-root.hud-with-touch #hud-bottom-right {
+  right: calc(11.75rem + var(--safe-right));
+  bottom: calc(var(--hud-gap) + var(--safe-bottom));
+}
+
+.hud-gauge-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 0.88;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hud-tacho-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.hud-gauge-readout {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding-top: 0.85rem;
+  pointer-events: none;
+}
+
+.hud-speed-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.25rem;
+}
+
+.hud-speed-value {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(1.65rem, 4.4vmin, 2.35rem);
+  font-weight: 800;
+  line-height: 1;
+  color: var(--text-primary);
+  text-shadow: 0 0 6px rgba(0, 229, 255, 0.45);
+}
+
+.hud-speed-unit {
+  font-size: clamp(0.65rem, 1.3vmin, 0.75rem);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+.hud-gear-row {
+  margin-top: 0.25rem;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.hud-gear-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.75rem;
+  height: 1.55rem;
+  padding: 0 0.35rem;
+  border: 1.5px solid var(--neon-magenta);
+  border-radius: var(--radius-sm);
+  background-color: rgba(255, 42, 133, 0.14);
+  font-family: var(--font-mono);
+  font-size: clamp(0.85rem, 1.9vmin, 1rem);
+  font-weight: 800;
+  color: var(--neon-magenta);
+}
+
+.hud-drift-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.14rem 0.45rem;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--neon-amber);
+  background-color: rgba(255, 179, 0, 0.2);
+  color: var(--neon-amber);
+  font-size: clamp(0.65rem, 1.35vmin, 0.75rem);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-shadow: 0 0 5px rgba(255, 179, 0, 0.5);
+  visibility: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.92);
+  transition: transform 0.12s ease-out, opacity 0.12s ease-out;
+}
+
+.hud-drift-badge.is-active {
+  visibility: visible;
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* Nitro bar using scaleX transform */
+.hud-nitro-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.hud-nitro-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: clamp(0.62rem, 1.25vmin, 0.74rem);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--neon-cyan);
+  text-transform: uppercase;
+}
+
+.hud-nitro-pct {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.hud-nitro-track {
+  position: relative;
+  width: 100%;
+  height: 0.55rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(0, 229, 255, 0.5);
+  background-color: rgba(4, 8, 18, 0.92);
+  overflow: hidden;
+}
+
+.hud-nitro-fill {
+  width: 100%;
+  height: 100%;
+  transform-origin: left center;
+  transform: scaleX(1);
+  background: linear-gradient(90deg, var(--neon-cyan), var(--neon-magenta));
+}
+
+.hud-nitro-box.is-boosting .hud-nitro-fill {
+  background: linear-gradient(90deg, var(--neon-amber), var(--neon-magenta));
+}
+
+/* Top-right technical debug overlay */
+#debug-overlay {
+  inset: auto;
+  top: calc(var(--hud-gap) + var(--safe-top));
+  right: calc(var(--hud-gap) + var(--safe-right));
+  width: clamp(12.5rem, 26vmin, 16rem);
+  padding: 0.6rem 0.75rem;
+  background-color: var(--panel-bg-strong);
+  border: 1.5px solid var(--neon-lime);
+  border-radius: var(--radius-md);
+  box-shadow: 0 0 6px rgba(57, 255, 20, 0.25);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.75rem;
+  pointer-events: none;
+  z-index: 25;
+}
+
+.debug-title {
+  margin: 0 0 0.35rem 0;
+  padding-bottom: 0.25rem;
+  border-bottom: 1px solid rgba(57, 255, 20, 0.3);
+  color: var(--neon-lime);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.debug-grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.2rem 0.65rem;
+  align-items: center;
+}
+
+.debug-label {
+  color: var(--text-muted);
+}
+
+.debug-val {
+  text-align: right;
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+/* Multi-touch controls */
+#touch-controls {
+  z-index: 20;
+  pointer-events: none;
+}
+
+.touch-cluster {
+  position: absolute;
+  bottom: calc(var(--hud-gap) + var(--safe-bottom));
+  display: flex;
+  gap: 0.55rem;
+  pointer-events: none;
+}
+
+.touch-cluster-left {
+  left: calc(var(--hud-gap) + var(--safe-left));
+  align-items: flex-end;
+}
+
+.touch-cluster-right {
+  right: calc(var(--hud-gap) + var(--safe-right));
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.touch-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.55rem;
+}
+
+.touch-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0.4rem;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--panel-border);
+  background-color: var(--panel-bg);
+  color: var(--text-primary);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  pointer-events: auto;
+  touch-action: none;
+  box-shadow: 0 0 6px rgba(0, 229, 255, 0.2);
+  transition: transform 0.08s ease-out, opacity 0.12s ease-out;
+}
+
+.touch-btn-steer {
+  width: clamp(3.75rem, 11vmin, 4.75rem);
+  height: clamp(3.75rem, 11vmin, 4.75rem);
+  font-size: clamp(1.25rem, 3.2vmin, 1.65rem);
+}
+
+.touch-btn-throttle {
+  width: clamp(4.2rem, 12vmin, 5.2rem);
+  height: clamp(4.1rem, 12vmin, 5rem);
+  border-color: var(--neon-lime);
+  color: var(--neon-lime);
+  font-size: clamp(0.78rem, 1.7vmin, 0.92rem);
+}
+
+.touch-btn-brake {
+  width: clamp(3.75rem, 10.5vmin, 4.6rem);
+  height: clamp(3.5rem, 10vmin, 4.35rem);
+  border-color: var(--neon-magenta);
+  color: var(--neon-magenta);
+  font-size: clamp(0.74rem, 1.6vmin, 0.88rem);
+}
+
+.touch-btn-drift {
+  width: clamp(3.75rem, 10.5vmin, 4.6rem);
+  height: clamp(3rem, 8vmin, 3.4rem);
+  border-color: var(--neon-amber);
+  color: var(--neon-amber);
+  font-size: clamp(0.7rem, 1.5vmin, 0.84rem);
+}
+
+.touch-btn-nitro {
+  width: clamp(4.2rem, 12vmin, 5.2rem);
+  height: clamp(3rem, 8vmin, 3.4rem);
+  border-color: var(--neon-cyan);
+  color: var(--neon-cyan);
+  font-size: clamp(0.7rem, 1.5vmin, 0.84rem);
+}
+
+.touch-btn-interact {
+  width: clamp(4.2rem, 12vmin, 5.2rem);
+  height: 3rem;
+  border-color: var(--neon-lime);
+  background-color: rgba(16, 40, 20, 0.88);
+  color: var(--neon-lime);
+  font-size: 0.75rem;
+}
+
+.touch-btn.is-pressed {
+  transform: scale(0.93);
+  background-color: rgba(0, 229, 255, 0.24);
+  box-shadow: 0 0 8px rgba(0, 229, 255, 0.48);
+}
+
+.touch-btn-throttle.is-pressed {
+  background-color: rgba(57, 255, 20, 0.24);
+  box-shadow: 0 0 8px rgba(57, 255, 20, 0.45);
+}
+
+.touch-btn-brake.is-pressed {
+  background-color: rgba(255, 42, 133, 0.26);
+  box-shadow: 0 0 8px rgba(255, 42, 133, 0.48);
+}
+
+.touch-btn-drift.is-pressed {
+  background-color: rgba(255, 179, 0, 0.26);
+  box-shadow: 0 0 8px rgba(255, 179, 0, 0.48);
+}
+
+/* Compact landscape mobile tuning (e.g. 844x390) */
+@media (max-height: 460px) {
+  #hud-bottom-right {
+    width: 9.75rem;
+    padding: 0.45rem 0.55rem;
+    gap: 0.3rem;
+  }
+
+  #hud-root.hud-with-touch #hud-bottom-right {
+    right: calc(10.85rem + var(--safe-right));
+  }
+
+  .hud-gauge-readout {
+    padding-top: 0.55rem;
+  }
+
+  .hud-speed-value {
+    font-size: 1.45rem;
+  }
+
+  .hud-touch-toggle {
+    min-height: 48px;
+    padding: 0.25rem 0.6rem;
+  }
+}
+
+/* Portrait phone layout safeguard */
+@media (max-width: 560px) and (orientation: portrait) {
+  #hud-root.hud-with-touch #hud-bottom-right {
+    right: calc(var(--hud-gap) + var(--safe-right));
+    bottom: calc(10.25rem + var(--safe-bottom));
+    width: 9.5rem;
+  }
+}
