@@ -72,6 +72,7 @@ export const CONFIG = deepFreeze({
       antialias: false,
       propDensity: 0.5,
       maxTraffic: 10,
+      maxRivals: 3,
       maxPointLights: 2,
       fogDensity: 0.0045,
     },
@@ -83,6 +84,7 @@ export const CONFIG = deepFreeze({
       antialias: false,
       propDensity: 0.75,
       maxTraffic: 16,
+      maxRivals: 3,
       maxPointLights: 2,
       fogDensity: 0.004,
     },
@@ -94,6 +96,7 @@ export const CONFIG = deepFreeze({
       antialias: true,
       propDensity: 1.0,
       maxTraffic: 30,
+      maxRivals: 4,
       maxPointLights: 4,
       fogDensity: 0.003,
     },
@@ -129,6 +132,56 @@ export const CONFIG = deepFreeze({
     COLLISION_RESTITUTION: 0.25,
     /** Tangential sliding friction retained on impacts. */
     COLLISION_FRICTION: 0.7,
+  },
+  RACE: {
+    /** Trigger radius of race beacons in free roam in meters. */
+    BEACON_RADIUS: 11,
+    /** Maximum player speed to activate a beacon prompt in m/s. */
+    BEACON_STOP_SPEED: 6,
+    /** Default checkpoint gate capture radius in meters. */
+    CHECKPOINT_RADIUS: 12,
+    /** Countdown steps before race start in seconds. */
+    COUNTDOWN_SECONDS: 3,
+    /** Race discipline metadata and neon palette. */
+    TYPES: {
+      circuit: { id: 'circuit', label: 'Circuito', colorHex: '#00f0ff', colorInt: 0x00f0ff },
+      sprint: { id: 'sprint', label: 'Sprint', colorHex: '#ff8c00', colorInt: 0xff8c00 },
+      drift: { id: 'drift', label: 'Drift', colorHex: '#ff2bd6', colorInt: 0xff2bd6 },
+      drag: { id: 'drag', label: 'Drag', colorHex: '#39ff14', colorInt: 0x39ff14 },
+    },
+    /** Drift race scoring parameters (SI units: m/s, rad, s). */
+    DRIFT: {
+      MIN_SPEED: 7,
+      MIN_ANGLE: 0.16,
+      POINTS_PER_SEC_BASE: 180,
+      COMBO_DECAY_SECONDS: 2.0,
+      MAX_MULTIPLIER: 5,
+      COMBO_STEP_POINTS: 450,
+    },
+    /** Drag race launch & manual shift RPM windows and speed boosts (m/s). */
+    DRAG: {
+      LAUNCH_SWEET_MIN_RPM: 5000,
+      LAUNCH_SWEET_MAX_RPM: 6300,
+      SHIFT_PERFECT_MIN_RPM: 6700,
+      SHIFT_PERFECT_MAX_RPM: 7350,
+      SHIFT_GOOD_MIN_RPM: 6100,
+      PERFECT_BOOST_SPEED: 4.5,
+      GOOD_BOOST_SPEED: 2.0,
+      WHEELSPIN_PENALTY: 0.55,
+    },
+  },
+  ECONOMY: {
+    INITIAL_MONEY: 1000,
+    INITIAL_REP: 0,
+    PODIUM_MULTIPLIERS: [1.0, 0.55, 0.3, 0.12],
+    REP_PER_LEVEL: 500,
+  },
+  AUDIO: {
+    MASTER_GAIN: 0.32,
+    ENGINE_GAIN: 0.45,
+    TIRE_GAIN: 0.28,
+    TURBO_GAIN: 0.30,
+    SFX_GAIN: 0.55,
   },
 });
 

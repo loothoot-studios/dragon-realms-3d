@@ -2,10 +2,20 @@
  * Unified input system (keyboard, Gamepad API, and touch controls) at fixed step.
  * Action convention:
  *   throttle: 0..1, brake: 0..1, steer: -1 (left) .. +1 (right),
- *   handbrake/nitro/interact/pause/map/debug: boolean.
+ *   handbrake/nitro/interact/pause/map/debug/shiftUp/shiftDown/mute: boolean.
  */
 
-const EDGE_ACTIONS = ['interact', 'pause', 'map', 'debug', 'handbrake', 'nitro'];
+const EDGE_ACTIONS = [
+  'interact',
+  'pause',
+  'map',
+  'debug',
+  'handbrake',
+  'nitro',
+  'shiftUp',
+  'shiftDown',
+  'mute',
+];
 
 /**
  * Clamps a numeric value to [min, max].
@@ -32,7 +42,10 @@ function clamp(v, min, max) {
  *     interact: boolean,
  *     pause: boolean,
  *     map: boolean,
- *     debug: boolean
+ *     debug: boolean,
+ *     shiftUp: boolean,
+ *     shiftDown: boolean,
+ *     mute: boolean
  *   },
  *   consumeEdge: (actionName: string) => boolean,
  *   setTouchState: (partial: {
@@ -43,7 +56,10 @@ function clamp(v, min, max) {
  *     nitro?: boolean,
  *     interact?: boolean,
  *     pause?: boolean,
- *     map?: boolean
+ *     map?: boolean,
+ *     shiftUp?: boolean,
+ *     shiftDown?: boolean,
+ *     mute?: boolean
  *   }) => void,
  *   dispose: () => void
  * }} Input system API.
@@ -59,6 +75,9 @@ export function createInput(bus) {
     pause: false,
     map: false,
     debug: false,
+    shiftUp: false,
+    shiftDown: false,
+    mute: false,
   };
 
   const touchState = {
@@ -70,6 +89,9 @@ export function createInput(bus) {
     interact: false,
     pause: false,
     map: false,
+    shiftUp: false,
+    shiftDown: false,
+    mute: false,
   };
 
   const actions = {
@@ -82,6 +104,9 @@ export function createInput(bus) {
     pause: false,
     map: false,
     debug: false,
+    shiftUp: false,
+    shiftDown: false,
+    mute: false,
   };
 
   const prevActions = {
@@ -91,6 +116,9 @@ export function createInput(bus) {
     pause: false,
     map: false,
     debug: false,
+    shiftUp: false,
+    shiftDown: false,
+    mute: false,
   };
 
   const edges = {
@@ -100,6 +128,9 @@ export function createInput(bus) {
     pause: false,
     map: false,
     debug: false,
+    shiftUp: false,
+    shiftDown: false,
+    mute: false,
   };
 
   const gpScratch = {
@@ -111,6 +142,8 @@ export function createInput(bus) {
     interact: false,
     pause: false,
     map: false,
+    shiftUp: false,
+    shiftDown: false,
   };
 
   const hasDom = typeof window !== 'undefined' && typeof document !== 'undefined';
@@ -139,6 +172,9 @@ export function createInput(bus) {
       else if (code === 'Escape' || code === 'KeyP') latchedKeys.pause = true;
       else if (code === 'KeyM') latchedKeys.map = true;
       else if (code === 'F3') latchedKeys.debug = true;
+      else if (code === 'KeyQ' || code === 'Period' || code === 'BracketRight') latchedKeys.shiftUp = true;
+      else if (code === 'KeyZ' || code === 'Comma' || code === 'BracketLeft') latchedKeys.shiftDown = true;
+      else if (code === 'KeyU') latchedKeys.mute = true;
     }
 
     if (
@@ -195,6 +231,8 @@ export function createInput(bus) {
     gpScratch.interact = false;
     gpScratch.pause = false;
     gpScratch.map = false;
+    gpScratch.shiftUp = false;
+    gpScratch.shiftDown = false;
 
     if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') {
       return;
@@ -236,6 +274,8 @@ export function createInput(bus) {
     gpScratch.interact = Boolean(buttons[3] && buttons[3].pressed);
     gpScratch.pause = Boolean(buttons[9] && buttons[9].pressed);
     gpScratch.map = Boolean(buttons[8] && buttons[8].pressed);
+    gpScratch.shiftUp = Boolean(buttons[5] && buttons[5].pressed);
+    gpScratch.shiftDown = Boolean(buttons[4] && buttons[4].pressed);
   }
 
   /**
@@ -256,6 +296,9 @@ export function createInput(bus) {
     const kbPause = Boolean(keysDown.Escape || keysDown.KeyP);
     const kbMap = Boolean(keysDown.KeyM);
     const kbDebug = Boolean(keysDown.F3);
+    const kbShiftUp = Boolean(keysDown.KeyQ || keysDown.Period || keysDown.BracketRight);
+    const kbShiftDown = Boolean(keysDown.KeyZ || keysDown.Comma || keysDown.BracketLeft);
+    const kbMute = Boolean(keysDown.KeyU);
 
     actions.throttle = clamp(
       Math.max(kbThrottle, gpScratch.throttle, touchState.throttle),
@@ -275,6 +318,9 @@ export function createInput(bus) {
     actions.pause = kbPause || gpScratch.pause || touchState.pause;
     actions.map = kbMap || gpScratch.map || touchState.map;
     actions.debug = kbDebug;
+    actions.shiftUp = kbShiftUp || gpScratch.shiftUp || touchState.shiftUp;
+    actions.shiftDown = kbShiftDown || gpScratch.shiftDown || touchState.shiftDown;
+    actions.mute = kbMute || touchState.mute;
 
     for (let i = 0; i < EDGE_ACTIONS.length; i++) {
       const name = EDGE_ACTIONS[i];
@@ -299,7 +345,7 @@ export function createInput(bus) {
   /**
    * Returns true once if the specified boolean action triggered a rising edge on this step,
    * then clears that edge so subsequent callers do not double-trigger.
-   * @param {string} actionName - Action identifier (e.g. 'interact', 'pause', 'map', 'debug').
+   * @param {string} actionName - Action identifier (e.g. 'interact', 'pause', 'map', 'debug', 'shiftUp', 'shiftDown', 'mute').
    * @returns {boolean}
    */
   function consumeEdge(actionName) {
@@ -309,7 +355,7 @@ export function createInput(bus) {
   }
 
   /**
-   * Updates touch input overlay state (called by ui/touchControls.js).
+   * Updates touch input overlay state (called by ui/touchControls.js or ui/raceUI.js).
    * @param {object} partial - Partial touch input values.
    */
   function setTouchState(partial) {
@@ -322,6 +368,9 @@ export function createInput(bus) {
     if (partial.interact !== undefined) touchState.interact = Boolean(partial.interact);
     if (partial.pause !== undefined) touchState.pause = Boolean(partial.pause);
     if (partial.map !== undefined) touchState.map = Boolean(partial.map);
+    if (partial.shiftUp !== undefined) touchState.shiftUp = Boolean(partial.shiftUp);
+    if (partial.shiftDown !== undefined) touchState.shiftDown = Boolean(partial.shiftDown);
+    if (partial.mute !== undefined) touchState.mute = Boolean(partial.mute);
   }
 
   /**
