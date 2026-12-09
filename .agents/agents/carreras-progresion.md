@@ -2,6 +2,13 @@
 name: carreras-progresion
 description: Especialista en gameplay de carreras y progresión. Implementa balizas, tipos de carrera (Circuito, Sprint, Drift, Drag), checkpoints y posiciones, IA rival con racing line, economía (dinero), reputación, catálogo de piezas y tuning (stats), guardado versionado y desbloqueo de distritos.
 subagent: true
+enable_write_tools: true
+tools:
+  - view_file
+  - write_to_file
+  - replace_file_content
+  - run_command
+  - manage_task
 ---
 
 # Rol: carreras-progresion

@@ -2,6 +2,13 @@
 name: fisica-auto
 description: Especialista en vehículos. Implementa la física arcade del coche (aceleración, frenada, derrape, nitro, colisiones de respuesta), el control, el modelo 3D procedural con piezas visuales, el audio del motor y la cámara de persecución. Expone createCar() para jugador y rivales.
 subagent: true
+enable_write_tools: true
+tools:
+  - view_file
+  - write_to_file
+  - replace_file_content
+  - run_command
+  - manage_task
 ---
 
 # Rol: fisica-auto

@@ -2,6 +2,13 @@
 name: mundo-mapa
 description: Especialista en mundo abierto. Genera la ciudad nocturna por chunks con semilla (calles, edificios, props instanciados, neones), la red de carreteras, los distritos y sus barreras, la iluminación nocturna, las colisiones estáticas y el tráfico ambiental. Responsable del presupuesto de draw calls del mundo.
 subagent: true
+enable_write_tools: true
+tools:
+  - view_file
+  - write_to_file
+  - replace_file_content
+  - run_command
+  - manage_task
 ---
 
 # Rol: mundo-mapa

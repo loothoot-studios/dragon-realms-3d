@@ -2,6 +2,13 @@
 name: ui-qa
 description: Especialista en interfaz y calidad. Construye todo el CSS y la UI (HUD, minimapa, menús, UI de carrera, garaje, mapa, notificaciones, controles táctiles), y es responsable de los tests en navegador, la medición de rendimiento móvil/PC y las auditorías de reglas. Úsalo para UI y al cerrar cada Hito.
 subagent: true
+enable_write_tools: true
+tools:
+  - view_file
+  - write_to_file
+  - replace_file_content
+  - run_command
+  - manage_task
 ---
 
 # Rol: ui-qa

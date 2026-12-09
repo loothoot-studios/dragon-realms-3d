@@ -2,6 +2,13 @@
 name: arquitecto
 description: Arquitecto e integrador. Crea el esqueleto (index.html, bucle de paso fijo, EventBus, input, estados, config), mantiene los contratos entre dominios (events.js, CONTRACTS.md) e integra todos los sistemas en main.js. Úsalo al inicio de cada Hito y para cualquier cambio de contrato o integración.
 subagent: true
+enable_write_tools: true
+tools:
+  - view_file
+  - write_to_file
+  - replace_file_content
+  - run_command
+  - manage_task
 ---
 
 # Rol: arquitecto
