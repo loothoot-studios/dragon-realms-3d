@@ -82,6 +82,8 @@ export function createHud() {
   /** @type {HTMLElement | null} */
   let topLeftEl = null;
   /** @type {HTMLElement | null} */
+  let topRightEl = null;
+  /** @type {HTMLElement | null} */
   let bottomRightEl = null;
   /** @type {HTMLSpanElement | null} */
   let districtNameEl = null;
@@ -91,6 +93,23 @@ export function createHud() {
   let perfQualityEl = null;
   /** @type {HTMLButtonElement | null} */
   let touchToggleBtn = null;
+
+  /** @type {HTMLSpanElement | null} */
+  let moneyValueEl = null;
+  /** @type {HTMLSpanElement | null} */
+  let repLevelEl = null;
+  /** @type {HTMLSpanElement | null} */
+  let repValueEl = null;
+  /** @type {HTMLElement | null} */
+  let repFillEl = null;
+  /** @type {HTMLButtonElement | null} */
+  let muteBtn = null;
+  /** @type {Element | null} */
+  let muteWavesEl = null;
+  /** @type {Element | null} */
+  let muteCrossEl = null;
+  /** @type {HTMLButtonElement | null} */
+  let pauseBtn = null;
 
   /** @type {HTMLCanvasElement | null} */
   let tachoCanvas = null;
@@ -147,6 +166,7 @@ export function createHud() {
 
   /** @type {Array<() => void>} */
   const unsubs = [];
+  const muteTogglePayload = { toggle: true };
 
   let minUpdateDt = CONFIG.HUD.MIN_UPDATE_DT;
   let hudAccum = 0;
@@ -170,6 +190,12 @@ export function createHud() {
   let cachedPerfFps = -1;
   let cachedQuality = '';
   let cachedTouchVisible = false;
+
+  let cachedMoney = -1;
+  let cachedRep = -1;
+  let cachedRepLevel = -1;
+  let cachedRepStep = -1;
+  let cachedMuted = false;
 
   let cachedDbgFps = -1;
   let cachedDbg1Low = -1;
@@ -345,6 +371,90 @@ export function createHud() {
     }
   }
 
+  /**
+   * Formats integer currency with dot thousands separator (Spanish locale style) without Intl allocations.
+   * Only called when balance integer changes.
+   * @param {number} amount
+   * @returns {string}
+   */
+  function formatMoneyInt(amount) {
+    const n = Math.max(0, Math.round(amount || 0));
+    if (n < 1000) return String(n);
+    const s = String(n);
+    let out = '';
+    let count = 0;
+    for (let i = s.length - 1; i >= 0; i--) {
+      if (count === 3) {
+        out = '.' + out;
+        count = 0;
+      }
+      out = s[i] + out;
+      count++;
+    }
+    return out;
+  }
+
+  /**
+   * Updates money pill text only when integer balance changes.
+   * @param {number} balance
+   */
+  function writeMoney(balance) {
+    const bInt = Math.round(balance || 0);
+    if (bInt !== cachedMoney && moneyValueEl) {
+      cachedMoney = bInt;
+      moneyValueEl.textContent = formatMoneyInt(bInt);
+    }
+  }
+
+  /**
+   * Updates reputation level, total REP, and level progress bar only on change.
+   * @param {number} rep
+   * @param {number} level
+   * @param {number} progress
+   */
+  function writeReputation(rep, level, progress) {
+    const rInt = Math.max(0, Math.round(rep || 0));
+    const lvl = Math.max(1, Math.round(level || 1));
+    if (lvl !== cachedRepLevel && repLevelEl) {
+      cachedRepLevel = lvl;
+      repLevelEl.textContent = 'NVL ' + lvl;
+    }
+    if (rInt !== cachedRep && repValueEl) {
+      cachedRep = rInt;
+      repValueEl.textContent = rInt + ' REP';
+    }
+    const step = Math.round(clamp(progress || 0, 0, 1) * 200);
+    if (step !== cachedRepStep && repFillEl) {
+      cachedRepStep = step;
+      repFillEl.style.transform = NITRO_TRANSFORMS[step];
+    }
+  }
+
+  /**
+   * Syncs the Audio Mute button visual state and SVG speaker waves / cross groups.
+   * @param {boolean} muted
+   */
+  function syncMuteButtonUI(muted) {
+    const next = Boolean(muted);
+    cachedMuted = next;
+    if (!muteBtn) return;
+    muteBtn.setAttribute('aria-pressed', next ? 'true' : 'false');
+    muteBtn.setAttribute('aria-label', next ? 'Activar sonido' : 'Silenciar sonido');
+    if (next) {
+      muteBtn.classList.add('is-muted');
+    } else {
+      muteBtn.classList.remove('is-muted');
+    }
+    if (muteWavesEl) {
+      if (next) muteWavesEl.classList.add('is-hidden');
+      else muteWavesEl.classList.remove('is-hidden');
+    }
+    if (muteCrossEl) {
+      if (next) muteCrossEl.classList.remove('is-hidden');
+      else muteCrossEl.classList.add('is-hidden');
+    }
+  }
+
   function onTouchToggleClick() {
     if (!ctx) return;
     const tc = ctx.getSystem('touchControls');
@@ -354,8 +464,41 @@ export function createHud() {
     }
   }
 
+  function onMuteClick() {
+    if (!ctx) return;
+    const hasCarAudio =
+      typeof ctx.getSystem === 'function' && Boolean(ctx.getSystem('carAudio'));
+    if (ctx.bus && typeof ctx.bus.emit === 'function') {
+      ctx.bus.emit(EVENTS.AUDIO_MUTE_SET, muteTogglePayload);
+    }
+    if (!hasCarAudio) {
+      syncMuteButtonUI(!cachedMuted);
+    }
+  }
+
+  function onPauseClick() {
+    if (!ctx || typeof ctx.getSystem !== 'function') return;
+    const menus = ctx.getSystem('menus');
+    if (menus && typeof menus.openPause === 'function') {
+      menus.openPause();
+    } else if (ctx.state && typeof ctx.state.setState === 'function') {
+      ctx.state.setState(GAME_STATES.MENU, { source: 'hud_pause' });
+    }
+  }
+
   function onWindowResize() {
     sizeTachoCanvas();
+  }
+
+  /**
+   * Parses static inline SVG markup once at init time via HTML5 <template> (no external URLs).
+   * @param {string} svgMarkup
+   * @returns {Element | null}
+   */
+  function createStaticSvg(svgMarkup) {
+    const tpl = document.createElement('template');
+    tpl.innerHTML = svgMarkup;
+    return tpl.content.firstElementChild;
   }
 
   /**
@@ -363,11 +506,22 @@ export function createHud() {
    */
   function buildDom() {
     if (hudRoot) {
+      const existingMinimap = hudRoot.querySelector('.hud-minimap-wrap');
       hudRoot.textContent = '';
 
-      // Top-left cluster
+      // Top-left cluster: minimap slot + pills row
       topLeftEl = document.createElement('div');
       topLeftEl.id = 'hud-top-left';
+
+      const minimapSlot = document.createElement('div');
+      minimapSlot.id = 'hud-minimap-slot';
+      minimapSlot.className = 'hud-minimap-slot';
+      if (existingMinimap) {
+        minimapSlot.appendChild(existingMinimap);
+      }
+
+      const topLeftPills = document.createElement('div');
+      topLeftPills.className = 'hud-top-left-pills';
 
       const districtPill = document.createElement('div');
       districtPill.className = 'hud-district-pill';
@@ -407,9 +561,101 @@ export function createHud() {
       touchToggleBtn.textContent = 'Táctil';
       touchToggleBtn.addEventListener('click', onTouchToggleClick);
 
-      topLeftEl.appendChild(districtPill);
-      topLeftEl.appendChild(perfPill);
-      topLeftEl.appendChild(touchToggleBtn);
+      topLeftPills.appendChild(districtPill);
+      topLeftPills.appendChild(perfPill);
+      topLeftPills.appendChild(touchToggleBtn);
+
+      topLeftEl.appendChild(minimapSlot);
+      topLeftEl.appendChild(topLeftPills);
+
+      // Top-right cluster: $ Money, ★ REP / Lvl, Audio Mute (>=48px), Pause (>=48px)
+      topRightEl = document.createElement('div');
+      topRightEl.id = 'hud-top-right';
+
+      const moneyPill = document.createElement('div');
+      moneyPill.className = 'hud-stat-pill hud-money-pill';
+      moneyPill.setAttribute('aria-label', 'Dinero disponible');
+      const moneySym = document.createElement('span');
+      moneySym.className = 'hud-money-symbol';
+      moneySym.textContent = '$';
+      moneyValueEl = document.createElement('span');
+      moneyValueEl.className = 'hud-money-value';
+      moneyValueEl.textContent = '1.000';
+      moneyPill.appendChild(moneySym);
+      moneyPill.appendChild(moneyValueEl);
+
+      const repPill = document.createElement('div');
+      repPill.className = 'hud-stat-pill hud-rep-pill';
+      repPill.setAttribute('aria-label', 'Reputación y nivel');
+      const repRow = document.createElement('div');
+      repRow.className = 'hud-rep-row';
+      const repStar = document.createElement('span');
+      repStar.className = 'hud-rep-star';
+      repStar.setAttribute('aria-hidden', 'true');
+      repStar.textContent = '★';
+      repLevelEl = document.createElement('span');
+      repLevelEl.className = 'hud-rep-level';
+      repLevelEl.textContent = 'NVL 1';
+      const repSep = document.createElement('span');
+      repSep.className = 'hud-rep-sep';
+      repSep.setAttribute('aria-hidden', 'true');
+      repSep.textContent = '·';
+      repValueEl = document.createElement('span');
+      repValueEl.className = 'hud-rep-value';
+      repValueEl.textContent = '0 REP';
+      repRow.appendChild(repStar);
+      repRow.appendChild(repLevelEl);
+      repRow.appendChild(repSep);
+      repRow.appendChild(repValueEl);
+
+      const repTrack = document.createElement('div');
+      repTrack.className = 'hud-rep-track';
+      repFillEl = document.createElement('div');
+      repFillEl.className = 'hud-rep-fill';
+      repTrack.appendChild(repFillEl);
+      repPill.appendChild(repRow);
+      repPill.appendChild(repTrack);
+
+      muteBtn = document.createElement('button');
+      muteBtn.type = 'button';
+      muteBtn.id = 'hud-mute-btn';
+      muteBtn.className = 'hud-icon-btn hud-mute-btn';
+      muteBtn.setAttribute('aria-pressed', 'false');
+      muteBtn.setAttribute('aria-label', 'Silenciar sonido');
+      const muteSvg = createStaticSvg(
+        '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+          '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>' +
+          '<g class="hud-svg-waves"><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></g>' +
+          '<g class="hud-svg-cross is-hidden"><line x1="22" y1="9" x2="16" y2="15"></line><line x1="16" y1="9" x2="22" y2="15"></line></g>' +
+          '</svg>'
+      );
+      if (muteSvg) {
+        muteWavesEl = muteSvg.querySelector('.hud-svg-waves');
+        muteCrossEl = muteSvg.querySelector('.hud-svg-cross');
+        muteBtn.appendChild(muteSvg);
+      }
+      muteBtn.addEventListener('click', onMuteClick);
+
+      pauseBtn = document.createElement('button');
+      pauseBtn.type = 'button';
+      pauseBtn.id = 'hud-pause-btn';
+      pauseBtn.className = 'hud-icon-btn hud-pause-btn';
+      pauseBtn.setAttribute('aria-label', 'Pausar juego');
+      const pauseSvg = createStaticSvg(
+        '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+          '<rect x="6" y="4" width="4" height="16" rx="1"></rect>' +
+          '<rect x="14" y="4" width="4" height="16" rx="1"></rect>' +
+          '</svg>'
+      );
+      if (pauseSvg) {
+        pauseBtn.appendChild(pauseSvg);
+      }
+      pauseBtn.addEventListener('click', onPauseClick);
+
+      topRightEl.appendChild(moneyPill);
+      topRightEl.appendChild(repPill);
+      topRightEl.appendChild(muteBtn);
+      topRightEl.appendChild(pauseBtn);
 
       // Bottom-right gauge cluster
       bottomRightEl = document.createElement('div');
@@ -479,6 +725,7 @@ export function createHud() {
       bottomRightEl.appendChild(nitroBoxEl);
 
       hudRoot.appendChild(topLeftEl);
+      hudRoot.appendChild(topRightEl);
       hudRoot.appendChild(bottomRightEl);
     }
 
@@ -514,6 +761,11 @@ export function createHud() {
     const cfg = (ctx && ctx.config) || CONFIG;
     minUpdateDt = cfg.HUD.MIN_UPDATE_DT;
 
+    cachedMoney = -1;
+    cachedRep = -1;
+    cachedRepLevel = -1;
+    cachedRepStep = -1;
+
     if (typeof document !== 'undefined') {
       hudRoot = document.getElementById('hud-root');
       debugOverlay = document.getElementById('debug-overlay');
@@ -522,6 +774,32 @@ export function createHud() {
     buildDom();
     sizeTachoCanvas();
     drawTachometer(fallbackCarState.rpm, fallbackCarState.maxRpm, false);
+
+    // Populate initial economy, reputation, and audio states
+    const econSys = ctx && typeof ctx.getSystem === 'function' ? ctx.getSystem('economy') : null;
+    const initialBalance =
+      econSys && typeof econSys.getBalance === 'function'
+        ? econSys.getBalance()
+        : cfg.ECONOMY.INITIAL_MONEY;
+    writeMoney(initialBalance);
+
+    const repSys = ctx && typeof ctx.getSystem === 'function' ? ctx.getSystem('reputation') : null;
+    const initRep =
+      repSys && typeof repSys.getRep === 'function' ? repSys.getRep() : cfg.ECONOMY.INITIAL_REP;
+    const initLvl =
+      repSys && typeof repSys.getLevel === 'function'
+        ? repSys.getLevel()
+        : Math.floor(initRep / cfg.ECONOMY.REP_PER_LEVEL) + 1;
+    const initProg =
+      repSys && typeof repSys.getProgressToNextLevel === 'function'
+        ? repSys.getProgressToNextLevel()
+        : (initRep % cfg.ECONOMY.REP_PER_LEVEL) / cfg.ECONOMY.REP_PER_LEVEL;
+    writeReputation(initRep, initLvl, initProg);
+
+    const audioSys = ctx && typeof ctx.getSystem === 'function' ? ctx.getSystem('carAudio') : null;
+    syncMuteButtonUI(
+      Boolean(audioSys && typeof audioSys.isMuted === 'function' && audioSys.isMuted())
+    );
 
     // Check URL debug flag in case coreBridge emitted DEBUG_TOGGLED before hud.init()
     let initialDebug = false;
@@ -582,6 +860,37 @@ export function createHud() {
       );
 
       unsubs.push(
+        bus.on(EVENTS.MONEY_CHANGED, (payload) => {
+          if (payload && typeof payload.balance === 'number') {
+            writeMoney(payload.balance);
+          }
+        })
+      );
+
+      unsubs.push(
+        bus.on(EVENTS.REP_CHANGED, (payload) => {
+          if (!payload || typeof payload.rep !== 'number') return;
+          const perLvl = cfg.ECONOMY.REP_PER_LEVEL || 500;
+          const rSys =
+            ctx && typeof ctx.getSystem === 'function' ? ctx.getSystem('reputation') : null;
+          const prog =
+            rSys && typeof rSys.getProgressToNextLevel === 'function'
+              ? rSys.getProgressToNextLevel()
+              : (payload.rep % perLvl) / perLvl;
+          const lvl = payload.level || Math.floor(payload.rep / perLvl) + 1;
+          writeReputation(payload.rep, lvl, prog);
+        })
+      );
+
+      unsubs.push(
+        bus.on(EVENTS.AUDIO_STATE_CHANGED, (payload) => {
+          if (payload) {
+            syncMuteButtonUI(Boolean(payload.muted));
+          }
+        })
+      );
+
+      unsubs.push(
         bus.on(EVENTS.HUD_UPDATE, (payload) => {
           if (!payload) return;
           fallbackCarState.speed = payload.speedMs || 0;
@@ -616,6 +925,30 @@ export function createHud() {
     const tc = typeof ctx.getSystem === 'function' ? ctx.getSystem('touchControls') : null;
     if (tc && typeof tc.isVisible === 'function') {
       syncTouchToggleUI(Boolean(tc.isVisible()));
+    }
+
+    const econSys = typeof ctx.getSystem === 'function' ? ctx.getSystem('economy') : null;
+    if (econSys && typeof econSys.getBalance === 'function') {
+      writeMoney(econSys.getBalance());
+    }
+
+    const repSys = typeof ctx.getSystem === 'function' ? ctx.getSystem('reputation') : null;
+    if (repSys && typeof repSys.getRep === 'function') {
+      const rVal = repSys.getRep();
+      const rLvl = typeof repSys.getLevel === 'function' ? repSys.getLevel() : 1;
+      const rProg =
+        typeof repSys.getProgressToNextLevel === 'function'
+          ? repSys.getProgressToNextLevel()
+          : 0;
+      writeReputation(rVal, rLvl, rProg);
+    }
+
+    const audioSys = typeof ctx.getSystem === 'function' ? ctx.getSystem('carAudio') : null;
+    if (audioSys && typeof audioSys.isMuted === 'function') {
+      const mutedNow = Boolean(audioSys.isMuted());
+      if (mutedNow !== cachedMuted) {
+        syncMuteButtonUI(mutedNow);
+      }
     }
 
     const perfMetrics = ctx.perf && typeof ctx.perf.getMetrics === 'function' ? ctx.perf.getMetrics() : null;
@@ -794,6 +1127,12 @@ export function createHud() {
     if (touchToggleBtn) {
       touchToggleBtn.removeEventListener('click', onTouchToggleClick);
     }
+    if (muteBtn) {
+      muteBtn.removeEventListener('click', onMuteClick);
+    }
+    if (pauseBtn) {
+      pauseBtn.removeEventListener('click', onPauseClick);
+    }
     if (hudRoot) {
       hudRoot.classList.remove('hud-with-touch', 'is-hidden');
       hudRoot.textContent = '';
@@ -803,6 +1142,10 @@ export function createHud() {
       debugOverlay.textContent = '';
     }
 
+    muteBtn = null;
+    muteWavesEl = null;
+    muteCrossEl = null;
+    pauseBtn = null;
     tachoCtx = null;
     tachoCanvas = null;
     ctx = null;

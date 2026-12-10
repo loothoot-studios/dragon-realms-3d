@@ -10,7 +10,9 @@ const ACTION_BRAKE = 3;
 const ACTION_HANDBRAKE = 4;
 const ACTION_NITRO = 5;
 const ACTION_INTERACT = 6;
-const ACTION_COUNT = 7;
+const ACTION_SHIFT_UP = 7;
+const ACTION_SHIFT_DOWN = 8;
+const ACTION_COUNT = 9;
 
 /**
  * Detects whether the current environment defaults to touch controls.
@@ -52,6 +54,8 @@ export function createTouchControls() {
   let ctx = null;
   /** @type {HTMLElement | null} */
   let container = null;
+  /** @type {HTMLDivElement | null} */
+  let dragShiftRowEl = null;
 
   /** @type {Array<HTMLButtonElement | null>} */
   const buttons = new Array(ACTION_COUNT).fill(null);
@@ -70,6 +74,8 @@ export function createTouchControls() {
     handbrake: false,
     nitro: false,
     interact: false,
+    shiftUp: false,
+    shiftDown: false,
   };
 
   /** @type {Array<() => void>} */
@@ -78,6 +84,9 @@ export function createTouchControls() {
   let userVisible = false;
   let stateAllowed = true;
   let currentlyVisible = false;
+  let currentGameState = GAME_STATES.FREE_ROAM;
+  let beaconUnlocked = false;
+  let isDragRace = false;
   let dirty = false;
 
   /**
@@ -121,6 +130,8 @@ export function createTouchControls() {
     touchPayload.handbrake = actionCounts[ACTION_HANDBRAKE] > 0;
     touchPayload.nitro = actionCounts[ACTION_NITRO] > 0;
     touchPayload.interact = actionCounts[ACTION_INTERACT] > 0;
+    touchPayload.shiftUp = actionCounts[ACTION_SHIFT_UP] > 0;
+    touchPayload.shiftDown = actionCounts[ACTION_SHIFT_DOWN] > 0;
 
     dirty = true;
     pushTouchState();
@@ -138,6 +149,24 @@ export function createTouchControls() {
   }
 
   /**
+   * Releases pointers tied to a specific action index when a contextual button hides.
+   * @param {number} actionIdx
+   */
+  function releaseActionPointers(actionIdx) {
+    let changed = false;
+    for (let i = 0; i < MAX_POINTERS; i++) {
+      if (pointerIds[i] !== -1 && pointerActions[i] === actionIdx) {
+        pointerIds[i] = -1;
+        pointerActions[i] = -1;
+        changed = true;
+      }
+    }
+    if (changed) {
+      recomputeState();
+    }
+  }
+
+  /**
    * Clears all tracked pointers and resets touch input state to neutral.
    */
   function clearAllPointers() {
@@ -149,7 +178,17 @@ export function createTouchControls() {
         hadActive = true;
       }
     }
-    if (hadActive || touchPayload.throttle || touchPayload.brake || touchPayload.steer || touchPayload.handbrake || touchPayload.nitro || touchPayload.interact) {
+    if (
+      hadActive ||
+      touchPayload.throttle ||
+      touchPayload.brake ||
+      touchPayload.steer ||
+      touchPayload.handbrake ||
+      touchPayload.nitro ||
+      touchPayload.interact ||
+      touchPayload.shiftUp ||
+      touchPayload.shiftDown
+    ) {
       recomputeState();
     }
   }
@@ -274,6 +313,34 @@ export function createTouchControls() {
   }
 
   /**
+   * Syncs visibility of contextual COMPETIR button (FREE_ROAM unlocked beacon)
+   * and Drag shift row (RACE with type === 'drag').
+   */
+  function syncContextualButtons() {
+    const interactBtn = buttons[ACTION_INTERACT];
+    const showInteract = currentGameState === GAME_STATES.FREE_ROAM && beaconUnlocked;
+    if (interactBtn) {
+      if (showInteract) {
+        interactBtn.classList.remove('is-hidden');
+      } else {
+        interactBtn.classList.add('is-hidden');
+        releaseActionPointers(ACTION_INTERACT);
+      }
+    }
+
+    const showDragShifts = currentGameState === GAME_STATES.RACE && isDragRace;
+    if (dragShiftRowEl) {
+      if (showDragShifts) {
+        dragShiftRowEl.classList.remove('is-hidden');
+      } else {
+        dragShiftRowEl.classList.add('is-hidden');
+        releaseActionPointers(ACTION_SHIFT_UP);
+        releaseActionPointers(ACTION_SHIFT_DOWN);
+      }
+    }
+  }
+
+  /**
    * Builds the touch button clusters once inside #touch-controls.
    */
   function buildDom() {
@@ -295,9 +362,30 @@ export function createTouchControls() {
     const interactBtn = createTouchButton(
       ACTION_INTERACT,
       'interact',
-      'ENTRAR',
+      'COMPETIR',
       'touch-btn-interact is-hidden',
-      'Interactuar con evento'
+      'Competir en carrera'
+    );
+
+    dragShiftRowEl = document.createElement('div');
+    dragShiftRowEl.className = 'touch-row is-hidden';
+    dragShiftRowEl.appendChild(
+      createTouchButton(
+        ACTION_SHIFT_DOWN,
+        'shift-down',
+        'MARCHA -',
+        'touch-btn-shift-down',
+        'Bajar marcha'
+      )
+    );
+    dragShiftRowEl.appendChild(
+      createTouchButton(
+        ACTION_SHIFT_UP,
+        'shift-up',
+        'MARCHA +',
+        'touch-btn-shift-up',
+        'Subir marcha'
+      )
     );
 
     const topRow = document.createElement('div');
@@ -319,6 +407,7 @@ export function createTouchControls() {
     );
 
     rightCluster.appendChild(interactBtn);
+    rightCluster.appendChild(dragShiftRowEl);
     rightCluster.appendChild(topRow);
     rightCluster.appendChild(bottomRow);
 
@@ -334,12 +423,21 @@ export function createTouchControls() {
   function init(context) {
     ctx = context;
     userVisible = detectInitialTouchVisibility();
+    currentGameState =
+      ctx && ctx.state && typeof ctx.state.getState === 'function'
+        ? ctx.state.getState()
+        : GAME_STATES.FREE_ROAM;
     stateAllowed =
-      !ctx ||
-      !ctx.state ||
-      typeof ctx.state.getState !== 'function' ||
-      ctx.state.getState() === GAME_STATES.FREE_ROAM ||
-      ctx.state.getState() === GAME_STATES.RACE;
+      currentGameState === GAME_STATES.FREE_ROAM || currentGameState === GAME_STATES.RACE;
+    beaconUnlocked = false;
+    isDragRace = false;
+
+    const rm = ctx && typeof ctx.getSystem === 'function' ? ctx.getSystem('raceManager') : null;
+    const rState =
+      rm && typeof rm.getActiveRaceState === 'function' ? rm.getActiveRaceState() : null;
+    if (rState && rState.active && rState.type === 'drag') {
+      isDragRace = true;
+    }
 
     if (typeof document !== 'undefined') {
       container = document.getElementById('touch-controls');
@@ -356,28 +454,51 @@ export function createTouchControls() {
       unsubs.push(
         bus.on(EVENTS.STATE_CHANGED, (payload) => {
           if (!payload || !payload.current) return;
+          currentGameState = payload.current;
           stateAllowed =
-            payload.current === GAME_STATES.FREE_ROAM ||
-            payload.current === GAME_STATES.RACE;
+            currentGameState === GAME_STATES.FREE_ROAM ||
+            currentGameState === GAME_STATES.RACE;
+          if (currentGameState === GAME_STATES.FREE_ROAM) {
+            isDragRace = false;
+          }
           syncContainerVisibility();
+          syncContextualButtons();
         })
       );
 
       unsubs.push(
         bus.on(EVENTS.RACE_AVAILABLE, (payload) => {
-          const btn = buttons[ACTION_INTERACT];
-          if (!btn) return;
-          if (payload && !payload.locked) {
-            btn.classList.remove('is-hidden');
-          } else {
-            btn.classList.add('is-hidden');
-          }
+          beaconUnlocked = Boolean(payload && !payload.locked);
+          syncContextualButtons();
+        })
+      );
+
+      unsubs.push(
+        bus.on(EVENTS.RACE_START, (payload) => {
+          beaconUnlocked = false;
+          isDragRace = Boolean(payload && payload.type === 'drag');
+          syncContextualButtons();
+        })
+      );
+
+      unsubs.push(
+        bus.on(EVENTS.RACE_FINISH, () => {
+          isDragRace = false;
+          syncContextualButtons();
+        })
+      );
+
+      unsubs.push(
+        bus.on(EVENTS.RACE_ABORT, () => {
+          isDragRace = false;
+          syncContextualButtons();
         })
       );
     }
 
     currentlyVisible = !userVisible || !stateAllowed;
     syncContainerVisibility();
+    syncContextualButtons();
     recomputeState();
   }
 
@@ -455,6 +576,7 @@ export function createTouchControls() {
       container.textContent = '';
       container = null;
     }
+    dragShiftRowEl = null;
 
     if (typeof window !== 'undefined') {
       window.removeEventListener('blur', onWindowBlur);

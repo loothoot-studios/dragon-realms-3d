@@ -9,20 +9,39 @@ import { createPerfMonitor } from './core/perfMonitor.js';
 import { createEngine } from './core/engine.js';
 
 import { createWorld } from './world/chunkManager.js';
+import { createEconomy } from './progression/economy.js';
+import { createReputation } from './progression/reputation.js';
 import { createPlayerCar } from './vehicle/carController.js';
+import { createCar } from './vehicle/carFactory.js';
+import { createCarAudio } from './vehicle/carAudio.js';
 import { createChaseCamera } from './camera/chaseCamera.js';
+import { createBeacons } from './race/beacons.js';
+import { createRaceManager } from './race/raceManager.js';
+import { createMinimap } from './ui/minimap.js';
 import { createHud } from './ui/hud.js';
+import { createRaceUI } from './ui/raceUI.js';
+import { createMenus } from './ui/menus.js';
+import { createNotifications } from './ui/notifications.js';
 import { createTouchControls } from './ui/touchControls.js';
 
 /**
- * Registers domain systems on the engine in deterministic update order.
+ * Registers domain systems on the engine in deterministic update(dt) and render(alpha) order.
  * @param {ReturnType<typeof createEngine>} engine - Core engine instance.
  */
 function registerDomainSystems(engine) {
   engine.registerSystem('world', createWorld());
+  engine.registerSystem('economy', createEconomy());
+  engine.registerSystem('reputation', createReputation());
   engine.registerSystem('playerCar', createPlayerCar());
+  engine.registerSystem('beacons', createBeacons());
+  engine.registerSystem('raceManager', createRaceManager({ createCar }));
+  engine.registerSystem('carAudio', createCarAudio());
   engine.registerSystem('chaseCamera', createChaseCamera());
+  engine.registerSystem('minimap', createMinimap());
   engine.registerSystem('hud', createHud());
+  engine.registerSystem('raceUI', createRaceUI());
+  engine.registerSystem('menus', createMenus());
+  engine.registerSystem('notifications', createNotifications());
   engine.registerSystem('touchControls', createTouchControls());
 }
 

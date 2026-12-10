@@ -20,17 +20,22 @@ import {
 /**
  * Creates the procedural 3D night tuner car model within strict triangle (<=2500)
  * and material (<=4) budgets.
+ * Uses MeshStandardMaterial for the player car and lightweight MeshLambertMaterial
+ * without real PointLights for rival cars (isPlayer === false).
  * @param {object} THREE - Three.js module reference.
  * @param {object} [visual=DEFAULT_VISUAL] - Visual customization options.
  * @param {object | null} [qualityProfile=null] - Active quality profile from CONFIG.QUALITY_PROFILES.
+ * @param {{ isPlayer?: boolean } | null} [modelOptions=null] - Model role options ({ isPlayer: true } by default).
  * @returns {{
  *   root: THREE.Group,
+ *   isPlayer: boolean,
  *   updateVisuals: (params: { steer?: number, forwardSpeed?: number, dt?: number, braking?: boolean, nitroActive?: boolean, drifting?: boolean }) => void,
  *   applyVisual: (nextVisual: object) => void,
  *   dispose: () => void
  * }} CarModel API.
  */
-export function createCarModel(THREE, visual = DEFAULT_VISUAL, qualityProfile = null) {
+export function createCarModel(THREE, visual = DEFAULT_VISUAL, qualityProfile = null, modelOptions = null) {
+  const isPlayer = !modelOptions || modelOptions.isPlayer !== false;
   const currentVisual = Object.assign({}, DEFAULT_VISUAL, visual || {});
   const root = new THREE.Group();
   const chassisGroup = new THREE.Group();
@@ -40,7 +45,7 @@ export function createCarModel(THREE, visual = DEFAULT_VISUAL, qualityProfile = 
   const disposablesMat = [];
   const disposablesTex = [];
 
-  // Material 1: Body paint + livery CanvasTexture (MeshStandardMaterial)
+  // Material 1: Body paint + livery CanvasTexture (MeshStandardMaterial for player, MeshLambertMaterial for rivals)
   let bodyCanvas = null;
   let bodyCtx = null;
   let bodyTex = null;
@@ -57,14 +62,21 @@ export function createCarModel(THREE, visual = DEFAULT_VISUAL, qualityProfile = 
     }
   }
 
-  const bodyMat = new THREE.MeshStandardMaterial({
-    color: bodyTex ? 0xffffff : currentVisual.bodyColor,
-    map: bodyTex,
-    metalness: 0.42,
-    roughness: 0.28,
-    emissive: currentVisual.bodyColor,
-    emissiveIntensity: 0.10,
-  });
+  const bodyMat = isPlayer && typeof THREE.MeshStandardMaterial === 'function'
+    ? new THREE.MeshStandardMaterial({
+        color: bodyTex ? 0xffffff : currentVisual.bodyColor,
+        map: bodyTex,
+        metalness: 0.42,
+        roughness: 0.28,
+        emissive: currentVisual.bodyColor,
+        emissiveIntensity: 0.10,
+      })
+    : new THREE.MeshLambertMaterial({
+        color: bodyTex ? 0xffffff : currentVisual.bodyColor,
+        map: bodyTex,
+        emissive: currentVisual.bodyColor,
+        emissiveIntensity: 0.08,
+      });
   disposablesMat.push(bodyMat);
 
   // Material 2: Trim (dark glass, tires, alloy rims)
@@ -121,7 +133,7 @@ export function createCarModel(THREE, visual = DEFAULT_VISUAL, qualityProfile = 
   const bodyGeom = bodyB.build(THREE, true);
   disposablesGeom.push(bodyGeom);
   const bodyMesh = new THREE.Mesh(bodyGeom, bodyMat);
-  bodyMesh.castShadow = Boolean(qualityProfile && qualityProfile.shadows);
+  bodyMesh.castShadow = Boolean(isPlayer && qualityProfile && qualityProfile.shadows);
   chassisGroup.add(bodyMesh);
 
   // Side skirts (bodyKitLevel >= 1)
@@ -213,7 +225,9 @@ export function createCarModel(THREE, visual = DEFAULT_VISUAL, qualityProfile = 
   chassisGroup.add(exhaustGroup);
 
   // 4 wheels (front steering pivots + rolling spin)
-  const wheelGeom = buildWheelGeometry(THREE, currentVisual.rimStyle, currentVisual.accentColor);
+  let builtRimStyle = currentVisual.rimStyle;
+  let builtAccentColor = currentVisual.accentColor;
+  let wheelGeom = buildWheelGeometry(THREE, builtRimStyle, builtAccentColor);
   disposablesGeom.push(wheelGeom);
 
   const flPivot = new THREE.Group();
@@ -234,9 +248,10 @@ export function createCarModel(THREE, visual = DEFAULT_VISUAL, qualityProfile = 
 
   root.add(flPivot, frPivot, rlMesh, rrMesh);
 
-  // Optional 1 underglow PointLight if quality budget permits (>= 2 PointLights and not MOBILE_LOW)
+  // Optional 1 underglow PointLight ONLY on the player car when quality budget permits (0 PointLights on rivals)
   let underglowLight = null;
   if (
+    isPlayer &&
     qualityProfile &&
     qualityProfile.maxPointLights >= 2 &&
     qualityProfile.name !== 'MOBILE_LOW' &&
@@ -253,7 +268,7 @@ export function createCarModel(THREE, visual = DEFAULT_VISUAL, qualityProfile = 
   let nitroAnimTime = 0;
 
   /**
-   * Applies updated visual customization (colors, vinyl, spoiler, body kit, underglow).
+   * Applies updated visual customization (colors, vinyl, spoiler, body kit, rim style, underglow).
    * @param {object} nextVisual - Partial or complete visual customization descriptor.
    */
   function applyVisual(nextVisual) {
@@ -268,6 +283,21 @@ export function createCarModel(THREE, visual = DEFAULT_VISUAL, qualityProfile = 
     }
     if (bodyMat.emissive && typeof bodyMat.emissive.setHex === 'function') {
       bodyMat.emissive.setHex(currentVisual.bodyColor);
+    }
+
+    if (currentVisual.rimStyle !== builtRimStyle || currentVisual.accentColor !== builtAccentColor) {
+      builtRimStyle = currentVisual.rimStyle;
+      builtAccentColor = currentVisual.accentColor;
+      const nextWheelGeom = buildWheelGeometry(THREE, builtRimStyle, builtAccentColor);
+      flMesh.geometry = nextWheelGeom;
+      frMesh.geometry = nextWheelGeom;
+      rlMesh.geometry = nextWheelGeom;
+      rrMesh.geometry = nextWheelGeom;
+      const oldIdx = disposablesGeom.indexOf(wheelGeom);
+      if (oldIdx !== -1) disposablesGeom.splice(oldIdx, 1);
+      if (wheelGeom && typeof wheelGeom.dispose === 'function') wheelGeom.dispose();
+      wheelGeom = nextWheelGeom;
+      disposablesGeom.push(wheelGeom);
     }
 
     kitMesh.visible = currentVisual.bodyKitLevel > 0;
@@ -373,5 +403,5 @@ export function createCarModel(THREE, visual = DEFAULT_VISUAL, qualityProfile = 
     disposablesTex.length = 0;
   }
 
-  return { root, updateVisuals, applyVisual, dispose };
+  return { root, isPlayer, updateVisuals, applyVisual, dispose };
 }

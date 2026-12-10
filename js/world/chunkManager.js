@@ -1,5 +1,6 @@
 import { CONFIG } from '../core/config.js';
 import { EVENTS } from '../core/events.js';
+import { GAME_STATES } from '../core/gameState.js';
 import { createPool } from '../core/pool.js';
 import { createWorldTextures } from './textures.js';
 import { getDistrictAt, getDistrictInfo } from './districts.js';
@@ -7,6 +8,8 @@ import { createRoadNetwork } from './roadNetwork.js';
 import { createCollisionGrid } from './collisionGrid.js';
 import { createNightLighting } from './nightLighting.js';
 import { createCityGenerator } from './cityGenerator.js';
+import { createBeaconMarkers } from './beaconMarkers.js';
+import { createCheckpointGates } from './checkpointGates.js';
 
 const MAX_QUEUE_CAP = 64;
 
@@ -41,7 +44,14 @@ export function createWorld(options = {}) {
   let lighting = null;
   let generator = null;
   let chunkPool = null;
+  let beaconMarkers = null;
+  let checkpointGates = null;
+  let pendingBeacons = null;
+  let pendingCheckpointState = null;
   let unsubQuality = null;
+  let unsubRaceFinish = null;
+  let unsubRaceAbort = null;
+  let unsubStateChanged = null;
 
   let activeProfile = activeConfig.QUALITY_PROFILES.PC;
   let chunkSize = activeConfig.WORLD.CHUNK_SIZE ?? 200;
@@ -147,14 +157,48 @@ export function createWorld(options = {}) {
   }
 
   /**
-   * Initializes lighting, shared textures, chunk pool, road network, and loads the spawn chunk.
-   * @param {object} sharedCtx - Shared GameContext from engine.
+   * Updates 3D race beacon markers in the district. Passing [] or null hides all markers.
+   * @param {Array<object> | null} beacons - Beacon descriptor array (positions & radius in meters).
    */
-  function init(sharedCtx) {
-    ctx = sharedCtx;
-    THREE = ctx.THREE;
-    scene = ctx.scene;
-    bus = ctx.bus;
+  function setBeaconMarkers(beacons) {
+    pendingBeacons = beacons || null;
+    if (beaconMarkers) {
+      beaconMarkers.setBeacons(beacons);
+    }
+  }
+
+  /**
+   * Updates the active 3D checkpoint portal, directional chevron, and next-gate preview.
+   * Passing null hides all checkpoint geometry.
+   * @param {object | null} state - Checkpoint state descriptor or null.
+   */
+  function setCheckpointState(state) {
+    pendingCheckpointState = state || null;
+    if (checkpointGates) {
+      checkpointGates.setState(state);
+    }
+  }
+
+  /**
+   * Immediately hides all checkpoint geometry in the scene.
+   */
+  function clearCheckpoints() {
+    pendingCheckpointState = null;
+    if (checkpointGates) {
+      checkpointGates.clear();
+    }
+  }
+
+  /**
+   * Initializes lighting, shared textures, chunk pool, road network, 3D markers, and spawn chunk.
+   * Tolerates headless execution in Node/tests when THREE or scene are omitted.
+   * @param {object} [sharedCtx={}] - Shared GameContext from engine.
+   */
+  function init(sharedCtx = {}) {
+    ctx = sharedCtx || {};
+    THREE = ctx.THREE || null;
+    scene = ctx.scene || null;
+    bus = ctx.bus || null;
     if (ctx.config) {
       activeConfig = ctx.config;
       roads = createRoadNetwork(activeConfig);
@@ -167,38 +211,53 @@ export function createWorld(options = {}) {
     collisionGrid.clear();
     collisionGrid.addPerimeterWalls((activeConfig.WORLD?.DISTRICT_1_EXTENT ?? 600) + 20);
 
-    textures = createWorldTextures(THREE);
-    lighting = createNightLighting(THREE, scene, activeConfig, activeProfile);
-    generator = createCityGenerator({ THREE, config: activeConfig, textures });
+    if (THREE && typeof THREE.Group === 'function') {
+      textures = createWorldTextures(THREE);
+      lighting = createNightLighting(THREE, scene, activeConfig, activeProfile);
+      generator = createCityGenerator({ THREE, config: activeConfig, textures });
 
-    chunkPool = createPool({
-      initialSize: 9,
-      create() {
-        return {
-          cx: 0, cz: 0, key: '', group: new THREE.Group(), colliders: [],
-          disposableGeos: [], lampPoles: null, lampGlows: null, bollards: null, maxLamps: 0, maxBollards: 0,
-        };
-      },
-      reset(chunk) {
-        if (chunk.group && scene && typeof scene.remove === 'function') scene.remove(chunk.group);
-        if (chunk.group && typeof chunk.group.clear === 'function') chunk.group.clear();
-        for (let i = 0; i < chunk.disposableGeos.length; i++) {
-          const geo = chunk.disposableGeos[i];
-          if (geo && typeof geo.dispose === 'function') geo.dispose();
-        }
-        chunk.disposableGeos.length = 0;
-        if (chunk.lampPoles?.dispose) chunk.lampPoles.dispose();
-        if (chunk.lampGlows?.dispose) chunk.lampGlows.dispose();
-        if (chunk.bollards?.dispose) chunk.bollards.dispose();
-        chunk.lampPoles = null;
-        chunk.lampGlows = null;
-        chunk.bollards = null;
-        chunk.maxLamps = 0;
-        chunk.maxBollards = 0;
-        chunk.colliders.length = 0;
-        chunk.key = '';
-      },
-    });
+      chunkPool = createPool({
+        initialSize: 9,
+        create() {
+          return {
+            cx: 0, cz: 0, key: '', group: new THREE.Group(), colliders: [],
+            disposableGeos: [], lampPoles: null, lampGlows: null, bollards: null, maxLamps: 0, maxBollards: 0,
+          };
+        },
+        reset(chunk) {
+          if (chunk.group && scene && typeof scene.remove === 'function') scene.remove(chunk.group);
+          if (chunk.group && typeof chunk.group.clear === 'function') chunk.group.clear();
+          for (let i = 0; i < chunk.disposableGeos.length; i++) {
+            const geo = chunk.disposableGeos[i];
+            if (geo && typeof geo.dispose === 'function') geo.dispose();
+          }
+          chunk.disposableGeos.length = 0;
+          if (chunk.lampPoles?.dispose) chunk.lampPoles.dispose();
+          if (chunk.lampGlows?.dispose) chunk.lampGlows.dispose();
+          if (chunk.bollards?.dispose) chunk.bollards.dispose();
+          chunk.lampPoles = null;
+          chunk.lampGlows = null;
+          chunk.bollards = null;
+          chunk.maxLamps = 0;
+          chunk.maxBollards = 0;
+          chunk.colliders.length = 0;
+          chunk.key = '';
+        },
+      });
+    }
+
+    beaconMarkers = createBeaconMarkers(THREE, activeConfig);
+    checkpointGates = createCheckpointGates(THREE, activeConfig);
+    if (scene && typeof scene.add === 'function') {
+      if (beaconMarkers.group) scene.add(beaconMarkers.group);
+      if (checkpointGates.group) scene.add(checkpointGates.group);
+    }
+    if (pendingBeacons !== null) {
+      beaconMarkers.setBeacons(pendingBeacons);
+    }
+    if (pendingCheckpointState !== null) {
+      checkpointGates.setState(pendingCheckpointState);
+    }
 
     if (bus && typeof bus.on === 'function') {
       unsubQuality = bus.on(EVENTS.QUALITY_CHANGED, (payload) => {
@@ -208,6 +267,17 @@ export function createWorld(options = {}) {
         if (lighting) lighting.applyQuality(activeProfile);
         for (let i = 0; i < activeChunks.length; i++) applyPropDensity(activeChunks[i]);
         needsChunkSync = true;
+      });
+      unsubRaceFinish = bus.on(EVENTS.RACE_FINISH, () => {
+        clearCheckpoints();
+      });
+      unsubRaceAbort = bus.on(EVENTS.RACE_ABORT, () => {
+        clearCheckpoints();
+      });
+      unsubStateChanged = bus.on(EVENTS.STATE_CHANGED, (payload) => {
+        if (payload && payload.current === GAME_STATES.FREE_ROAM) {
+          clearCheckpoints();
+        }
       });
     }
 
@@ -229,12 +299,11 @@ export function createWorld(options = {}) {
   }
 
   /**
-   * Fixed-timestep update: updates chunk streaming within <= 4 ms/frame and district checks.
+   * Fixed-timestep update: updates chunk streaming within <= 4 ms/frame, district checks, and markers.
    * @param {number} dt - Fixed timestep in seconds (s).
    * @param {{ x: number, z: number }} [playerPosOverride] - Optional player position in meters (m).
    */
   function update(dt, playerPosOverride) {
-    void dt;
     let px = 0;
     let pz = 0;
     if (playerPosOverride) {
@@ -272,7 +341,7 @@ export function createWorld(options = {}) {
       needsChunkSync = false;
     }
 
-    if (genQueueLen > 0) {
+    if (genQueueLen > 0 && generator && chunkPool) {
       const startMs = nowMs();
       while (genQueueLen > 0) {
         const qCx = genQueueCx[0];
@@ -286,25 +355,32 @@ export function createWorld(options = {}) {
         loadChunkImmediate(qCx, qCz);
         if (nowMs() - startMs >= frameGenBudgetMs) break;
       }
+    } else if (!generator || !chunkPool) {
+      genQueueLen = 0;
     }
+
+    if (beaconMarkers) beaconMarkers.update(dt);
+    if (checkpointGates) checkpointGates.update(dt);
   }
 
   /**
-   * Per-frame visual render hook (no-op for static chunks).
+   * Per-frame visual render hook interpolating 3D beacon and checkpoint animations (0 allocations).
    * @param {number} alpha - Interpolation factor in [0, 1).
    */
   function render(alpha) {
-    void alpha;
+    if (beaconMarkers) beaconMarkers.render(alpha);
+    if (checkpointGates) checkpointGates.render(alpha);
   }
 
   /**
-   * Disposes all active chunks, GPU geometries, materials, textures, lights, and listeners.
+   * Disposes all active chunks, 3D markers, GPU geometries, materials, textures, lights, and listeners.
    */
   function dispose() {
-    if (unsubQuality) {
-      unsubQuality();
-      unsubQuality = null;
-    }
+    if (unsubQuality) { unsubQuality(); unsubQuality = null; }
+    if (unsubRaceFinish) { unsubRaceFinish(); unsubRaceFinish = null; }
+    if (unsubRaceAbort) { unsubRaceAbort(); unsubRaceAbort = null; }
+    if (unsubStateChanged) { unsubStateChanged(); unsubStateChanged = null; }
+
     for (let i = activeChunks.length - 1; i >= 0; i--) unloadChunkAt(i);
     if (chunkPool) {
       chunkPool.releaseAll();
@@ -315,7 +391,24 @@ export function createWorld(options = {}) {
     centerCz = 999999;
     needsChunkSync = false;
     currentDistrictId = null;
+    pendingBeacons = null;
+    pendingCheckpointState = null;
     collisionGrid.clear();
+
+    if (beaconMarkers) {
+      if (beaconMarkers.group && scene && typeof scene.remove === 'function') {
+        scene.remove(beaconMarkers.group);
+      }
+      beaconMarkers.dispose();
+      beaconMarkers = null;
+    }
+    if (checkpointGates) {
+      if (checkpointGates.group && scene && typeof scene.remove === 'function') {
+        scene.remove(checkpointGates.group);
+      }
+      checkpointGates.dispose();
+      checkpointGates = null;
+    }
     if (generator) { generator.dispose(); generator = null; }
     if (lighting) { lighting.dispose(); lighting = null; }
     if (textures) { textures.dispose(); textures = null; }
@@ -355,6 +448,9 @@ export function createWorld(options = {}) {
     },
     getDistrictAt,
     getSpawnPoint,
+    setBeaconMarkers,
+    setCheckpointState,
+    clearCheckpoints,
     getLoadedChunkCount: () => activeChunks.length,
     getQueuedChunkCount: () => genQueueLen,
   };

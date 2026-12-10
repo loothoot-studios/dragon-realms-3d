@@ -12,6 +12,8 @@ import { resolveCarCollisions } from './carCollision.js';
 const EPS = 1e-6;
 const REVERSE_ENGAGE_DELAY = 0.12;
 const NITRO_SPEED_BOOST_MULT = 1.18;
+const MAX_BOOST_SPEED_MULT = 1.28;
+const OVERREV_RPM_RATIO = 0.985;
 
 /**
  * Clamps a scalar value to [min, max].
@@ -33,7 +35,14 @@ function clamp(v, min, max) {
  *   getLastCollision: () => { hit: boolean, impulse: number, nx: number, nz: number, colliderType: string },
  *   getState: () => object,
  *   applyStats: (nextStats: object) => void,
- *   reset: (position?: { x?: number, y?: number, z?: number }, heading?: number) => void
+ *   reset: (position?: { x?: number, y?: number, z?: number }, heading?: number) => void,
+ *   setTransmissionMode: (mode: 'auto' | 'manual') => void,
+ *   getTransmissionMode: () => 'auto' | 'manual',
+ *   shiftUp: () => number,
+ *   shiftDown: () => number,
+ *   setFrozen: (frozen: boolean) => void,
+ *   isFrozen: () => boolean,
+ *   applySpeedBoost: (deltaMs: number) => void
  * }} CarPhysics API.
  */
 export function createCarPhysics(initialStats = BASE_CAR_STATS) {
@@ -63,6 +72,8 @@ export function createCarPhysics(initialStats = BASE_CAR_STATS) {
     drifting: false,
     driftAngle: 0,
     grounded: true,
+    transmissionMode: 'auto',
+    overRev: false,
   };
 
   const lastCollision = {
@@ -77,6 +88,32 @@ export function createCarPhysics(initialStats = BASE_CAR_STATS) {
   let gearIdx = 0;
   let brakeHoldTime = 0;
   let canReverseFromStop = true;
+  let frozen = false;
+  let limiterPhase = 0;
+
+  /**
+   * Computes instantaneous engine RPM for a specific gear and signed forward speed.
+   * @param {number} gear - Active gear (-1 or 1..N).
+   * @param {number} forwardSpeed - Longitudinal speed (m/s).
+   * @returns {number} Clamped RPM between idleRpm and maxRpm.
+   */
+  function computeInstantRpm(gear, forwardSpeed) {
+    const idleRpm = stats.idleRpm;
+    const maxRpm = stats.maxRpm;
+    if (gear < 1) {
+      const revSpeed = forwardSpeed < 0 ? -forwardSpeed : 0;
+      const revNorm = clamp(revSpeed / stats.reverseMaxSpeed, 0, 1);
+      return clamp(idleRpm + revNorm * (maxRpm - idleRpm) * 0.85, idleRpm, maxRpm);
+    }
+    const ratios = stats.gearRatios;
+    const numGears = ratios.length;
+    const idx = clamp(gear - 1, 0, numGears - 1);
+    const topRatio = ratios[numGears - 1];
+    const gearTop = stats.maxSpeed * (topRatio / ratios[idx]);
+    const absFwd = forwardSpeed > 0 ? forwardSpeed : 0;
+    const speedRatio = gearTop > EPS ? clamp(absFwd / gearTop, 0, 1) : 0;
+    return clamp(idleRpm + speedRatio * (maxRpm - idleRpm), idleRpm, maxRpm);
+  }
 
   /**
    * Copies new stats into the active mutable stats table without replacing references.
@@ -97,6 +134,10 @@ export function createCarPhysics(initialStats = BASE_CAR_STATS) {
     if (state.nitro > stats.nitroMax) {
       state.nitro = stats.nitroMax;
     }
+    if (state.gear > stats.gearRatios.length) {
+      state.gear = stats.gearRatios.length;
+      gearIdx = state.gear - 1;
+    }
     state.rpm = clamp(state.rpm, stats.idleRpm, stats.maxRpm);
   }
 
@@ -111,6 +152,120 @@ export function createCarPhysics(initialStats = BASE_CAR_STATS) {
     if (nextInput.steer !== undefined) input.steer = clamp(Number(nextInput.steer) || 0, -1, 1);
     if (nextInput.handbrake !== undefined) input.handbrake = Boolean(nextInput.handbrake);
     if (nextInput.nitro !== undefined) input.nitro = Boolean(nextInput.nitro);
+  }
+
+  /**
+   * Switches gearbox between automatic ('auto') and manual ('manual') modes.
+   * Returning to 'auto' clears overRev.
+   * @param {'auto' | 'manual'} mode
+   */
+  function setTransmissionMode(mode) {
+    const nextMode = mode === 'manual' ? 'manual' : 'auto';
+    state.transmissionMode = nextMode;
+    if (nextMode === 'auto') {
+      state.overRev = false;
+      if (state.gear >= 1) {
+        gearIdx = clamp(state.gear - 1, 0, stats.gearRatios.length - 1);
+      }
+    } else {
+      state.overRev = state.gear >= 1 && state.rpm >= stats.maxRpm * OVERREV_RPM_RATIO;
+    }
+  }
+
+  /**
+   * Returns active transmission mode ('auto' | 'manual').
+   * @returns {'auto' | 'manual'}
+   */
+  function getTransmissionMode() {
+    return state.transmissionMode;
+  }
+
+  /**
+   * Shifts up one gear (-1 -> 1, or 1..N-1 -> gear+1), recalculates RPM and overRev immediately.
+   * @returns {number} Updated gear.
+   */
+  function shiftUp() {
+    const maxGear = stats.gearRatios.length;
+    if (state.gear < 1) {
+      state.gear = 1;
+      gearIdx = 0;
+    } else if (state.gear < maxGear) {
+      state.gear += 1;
+      gearIdx = state.gear - 1;
+    }
+    state.rpm = computeInstantRpm(state.gear, state.forwardSpeed);
+    state.overRev = state.transmissionMode === 'manual' && state.gear >= 1 && state.rpm >= stats.maxRpm * OVERREV_RPM_RATIO;
+    return state.gear;
+  }
+
+  /**
+   * Shifts down one gear down to 1 (or -1 when forwardSpeed <= 0.5 m/s), recalculating RPM.
+   * @returns {number} Updated gear.
+   */
+  function shiftDown() {
+    if (state.gear > 1) {
+      state.gear -= 1;
+      gearIdx = state.gear - 1;
+    } else if (state.gear === 1 && state.forwardSpeed <= 0.5) {
+      state.gear = -1;
+      gearIdx = 0;
+    }
+    state.rpm = computeInstantRpm(state.gear, state.forwardSpeed);
+    state.overRev = state.transmissionMode === 'manual' && state.gear >= 1 && state.rpm >= stats.maxRpm * OVERREV_RPM_RATIO;
+    return state.gear;
+  }
+
+  /**
+   * Freezes or unfreezes vehicle translation/rotation (grid countdown launch state).
+   * @param {boolean} nextFrozen
+   */
+  function setFrozen(nextFrozen) {
+    frozen = Boolean(nextFrozen);
+    if (frozen) {
+      state.velocity.x = 0;
+      state.velocity.y = 0;
+      state.velocity.z = 0;
+      state.speed = 0;
+      state.forwardSpeed = 0;
+      state.lateralSpeed = 0;
+      state.angularVelocity = 0;
+      state.drifting = false;
+      state.driftAngle = 0;
+      steerAngle = 0;
+    }
+  }
+
+  /**
+   * Returns whether vehicle movement is currently frozen.
+   * @returns {boolean}
+   */
+  function isFrozen() {
+    return frozen;
+  }
+
+  /**
+   * Applies an instant longitudinal speed delta along current forward vector,
+   * clamped to [0, stats.maxSpeed * 1.28], syncing velocity, forwardSpeed, and speed.
+   * @param {number} deltaMs - Longitudinal velocity delta (m/s).
+   */
+  function applySpeedBoost(deltaMs) {
+    if (frozen || typeof deltaMs !== 'number' || !Number.isFinite(deltaMs)) return;
+    const h = state.heading;
+    const fx = -Math.sin(h);
+    const fz = -Math.cos(h);
+    const rx = Math.cos(h);
+    const rz = -Math.sin(h);
+
+    const currFwd = state.velocity.x * fx + state.velocity.z * fz;
+    const currLat = state.velocity.x * rx + state.velocity.z * rz;
+    const nextFwd = clamp(currFwd + deltaMs, 0, stats.maxSpeed * MAX_BOOST_SPEED_MULT);
+
+    state.velocity.x = nextFwd * fx + currLat * rx;
+    state.velocity.y = 0;
+    state.velocity.z = nextFwd * fz + currLat * rz;
+    state.forwardSpeed = nextFwd;
+    state.lateralSpeed = currLat;
+    state.speed = Math.hypot(state.velocity.x, state.velocity.z);
   }
 
   /**
@@ -146,11 +301,13 @@ export function createCarPhysics(initialStats = BASE_CAR_STATS) {
     state.drifting = false;
     state.driftAngle = 0;
     state.grounded = true;
+    state.overRev = false;
 
     steerAngle = 0;
     gearIdx = 0;
     brakeHoldTime = 0;
     canReverseFromStop = true;
+    limiterPhase = 0;
 
     lastCollision.hit = false;
     lastCollision.impulse = 0;
@@ -160,7 +317,7 @@ export function createCarPhysics(initialStats = BASE_CAR_STATS) {
   }
 
   /**
-   * Updates automatic 6-speed gearbox and engine RPM from forward speed.
+   * Updates automatic/manual 6-speed gearbox and engine RPM from forward speed.
    * @param {number} dt - Fixed step duration (s).
    * @param {number} forwardSpeed - Signed longitudinal velocity (m/s).
    */
@@ -172,6 +329,58 @@ export function createCarPhysics(initialStats = BASE_CAR_STATS) {
     const maxRpm = stats.maxRpm;
     const blend = 1 - Math.exp(-16 * dt);
 
+    if (state.transmissionMode === 'manual') {
+      if (forwardSpeed < -0.35) {
+        state.gear = -1;
+        gearIdx = 0;
+        state.overRev = false;
+        const revNorm = clamp(-forwardSpeed / stats.reverseMaxSpeed, 0, 1);
+        const targetRpm = idleRpm + revNorm * (maxRpm - idleRpm) * 0.85;
+        state.rpm += (targetRpm - state.rpm) * blend;
+        return;
+      }
+
+      if (state.gear < 1 && (forwardSpeed > 0.35 || (forwardSpeed >= -0.05 && input.throttle > 0.1 && input.brake <= 0.05))) {
+        state.gear = 1;
+        gearIdx = 0;
+      }
+
+      if (state.gear < 1) {
+        state.overRev = false;
+        const targetRpm = idleRpm + input.brake * (maxRpm - idleRpm) * 0.35;
+        state.rpm += (targetRpm - state.rpm) * blend;
+        return;
+      }
+
+      gearIdx = clamp(state.gear - 1, 0, numGears - 1);
+      state.gear = gearIdx + 1;
+      const gearTop = stats.maxSpeed * (topRatio / ratios[gearIdx]);
+      const absFwd = forwardSpeed > 0 ? forwardSpeed : 0;
+      const speedRatio = gearTop > EPS ? absFwd / gearTop : 0;
+      let targetRpm = idleRpm + clamp(speedRatio, 0, 1) * (maxRpm - idleRpm);
+
+      if (absFwd < 4.5 && input.throttle > 0.25) {
+        targetRpm += (1 - absFwd / 4.5) * 950 * input.throttle;
+      } else if (state.drifting && input.throttle > 0.25) {
+        targetRpm += 500 * input.throttle;
+      }
+
+      if (speedRatio >= 0.985 && input.throttle > 0.15) {
+        limiterPhase += dt * 64;
+        targetRpm = maxRpm * (0.993 + 0.006 * Math.sin(limiterPhase));
+        if (state.rpm < maxRpm * 0.987) {
+          state.rpm = maxRpm * 0.987;
+        }
+      }
+
+      targetRpm = clamp(targetRpm, idleRpm, maxRpm);
+      const rpmBlend = speedRatio >= 0.97 ? Math.min(1, blend * 2.4) : blend;
+      state.rpm += (targetRpm - state.rpm) * rpmBlend;
+      state.overRev = state.rpm >= maxRpm * OVERREV_RPM_RATIO;
+      return;
+    }
+
+    state.overRev = false;
     if (forwardSpeed < -0.35) {
       state.gear = -1;
       gearIdx = 0;
@@ -221,6 +430,34 @@ export function createCarPhysics(initialStats = BASE_CAR_STATS) {
     state.prevPosition.y = state.position.y;
     state.prevPosition.z = state.position.z;
     state.prevHeading = state.heading;
+
+    if (frozen) {
+      state.velocity.x = 0;
+      state.velocity.y = 0;
+      state.velocity.z = 0;
+      state.speed = 0;
+      state.forwardSpeed = 0;
+      state.lateralSpeed = 0;
+      state.angularVelocity = 0;
+      state.drifting = false;
+      state.driftAngle = 0;
+      lastCollision.hit = false;
+      lastCollision.impulse = 0;
+      lastCollision.nx = 0;
+      lastCollision.nz = 0;
+      lastCollision.colliderType = '';
+
+      const targetRpm = stats.idleRpm + input.throttle * (stats.maxRpm - stats.idleRpm);
+      const revRate = targetRpm > state.rpm ? 1 - Math.exp(-8.5 * dt) : 1 - Math.exp(-4.8 * dt);
+      let nextRpm = state.rpm + (targetRpm - state.rpm) * revRate;
+      if (input.throttle > 0.94 && nextRpm > stats.maxRpm * 0.96) {
+        limiterPhase += dt * 62;
+        nextRpm += Math.sin(limiterPhase) * (stats.maxRpm * 0.011);
+      }
+      state.rpm = clamp(nextRpm, stats.idleRpm, stats.maxRpm);
+      state.overRev = state.transmissionMode === 'manual' && state.rpm >= stats.maxRpm * OVERREV_RPM_RATIO;
+      return;
+    }
 
     const h0 = state.heading;
     let vx = state.velocity.x;
@@ -307,6 +544,17 @@ export function createCarPhysics(initialStats = BASE_CAR_STATS) {
     // 5. Longitudinal forces (accel, brake, reverse, aero drag, rolling resistance).
     let longForce = 0;
     const effectiveMaxSpeed = nitroActive ? stats.maxSpeed * NITRO_SPEED_BOOST_MULT : stats.maxSpeed;
+    const isManual = state.transmissionMode === 'manual';
+    if (isManual && state.gear < 1 && (forwardSpeed > 0.35 || (forwardSpeed >= -0.05 && input.throttle > 0.1 && input.brake <= 0.05))) {
+      state.gear = 1;
+      gearIdx = 0;
+    }
+    const ratios = stats.gearRatios;
+    const numGears = ratios.length;
+    const topRatio = ratios[numGears - 1];
+    const activeGearIdx = clamp(state.gear >= 1 ? state.gear - 1 : 0, 0, numGears - 1);
+    const manualGearTop = stats.maxSpeed * (topRatio / ratios[activeGearIdx]);
+    const gearCapSpeed = isManual && state.gear >= 1 && activeGearIdx < numGears - 1 ? manualGearTop : effectiveMaxSpeed;
 
     if (forwardSpeed > 0.35) {
       brakeHoldTime = 0;
@@ -322,14 +570,19 @@ export function createCarPhysics(initialStats = BASE_CAR_STATS) {
     if (input.throttle > 0) {
       if (forwardSpeed < -0.35) {
         longForce += stats.brakeForce * input.throttle;
-      } else if (forwardSpeed < effectiveMaxSpeed) {
-        const r = clamp(forwardSpeed > 0 ? forwardSpeed / stats.maxSpeed : 0, 0, 1.25);
-        const torqueFactor = r <= 0.45 ? 0.80 : Math.max(0.32, 0.80 - 0.48 * ((r - 0.45) / 0.55));
-        longForce += stats.accelForce * input.throttle * torqueFactor;
+      } else if (forwardSpeed <= gearCapSpeed) {
+        if (isManual && state.overRev) {
+          const holdForce = stats.dragCoeff * gearCapSpeed * gearCapSpeed + stats.rollingResistance + stats.accelForce * 0.04;
+          longForce += holdForce * input.throttle;
+        } else {
+          const r = clamp(forwardSpeed > 0 ? forwardSpeed / stats.maxSpeed : 0, 0, 1.25);
+          const torqueFactor = r <= 0.45 ? 0.80 : Math.max(0.32, 0.80 - 0.48 * ((r - 0.45) / 0.55));
+          longForce += stats.accelForce * input.throttle * torqueFactor;
+        }
       }
     }
 
-    if (nitroActive && forwardSpeed < effectiveMaxSpeed) {
+    if (nitroActive && forwardSpeed < gearCapSpeed && !(isManual && state.overRev && activeGearIdx < numGears - 1)) {
       longForce += stats.nitroForce;
     }
 
@@ -350,8 +603,12 @@ export function createCarPhysics(initialStats = BASE_CAR_STATS) {
     if (Math.abs(forwardSpeed) > 0.05) {
       longForce -= (forwardSpeed > 0 ? 1 : -1) * stats.rollingResistance;
     }
-    if (!nitroActive && forwardSpeed > stats.maxSpeed) {
+    if (isManual && state.gear >= 1 && activeGearIdx < numGears - 1 && forwardSpeed > manualGearTop) {
+      longForce -= (forwardSpeed - manualGearTop) * stats.mass * 2.4;
+    } else if (!nitroActive && forwardSpeed > stats.maxSpeed) {
       longForce -= (forwardSpeed - stats.maxSpeed) * stats.mass * 1.8;
+    } else if (nitroActive && forwardSpeed > effectiveMaxSpeed) {
+      longForce -= (forwardSpeed - effectiveMaxSpeed) * stats.mass * 1.8;
     }
 
     const beforeLongFwd = forwardSpeed;
@@ -360,8 +617,13 @@ export function createCarPhysics(initialStats = BASE_CAR_STATS) {
     if (input.brake > 0 && beforeLongFwd > 0.35 && forwardSpeed < 0) forwardSpeed = 0;
     else if (input.throttle > 0 && beforeLongFwd < -0.35 && forwardSpeed > 0) forwardSpeed = 0;
 
-    if (nitroActive && forwardSpeed > effectiveMaxSpeed) forwardSpeed = effectiveMaxSpeed;
-    else if (!nitroActive && beforeLongFwd <= stats.maxSpeed && forwardSpeed > stats.maxSpeed) forwardSpeed = stats.maxSpeed;
+    if (isManual && state.gear >= 1 && activeGearIdx < numGears - 1) {
+      if (beforeLongFwd <= manualGearTop && forwardSpeed > manualGearTop) forwardSpeed = manualGearTop;
+    } else if (nitroActive) {
+      if (beforeLongFwd <= effectiveMaxSpeed && forwardSpeed > effectiveMaxSpeed) forwardSpeed = effectiveMaxSpeed;
+    } else if (beforeLongFwd <= stats.maxSpeed && forwardSpeed > stats.maxSpeed) {
+      forwardSpeed = stats.maxSpeed;
+    }
     if (forwardSpeed < -stats.reverseMaxSpeed) forwardSpeed = -stats.reverseMaxSpeed;
 
     if (input.throttle === 0 && input.brake === 0 && !nitroActive) {
@@ -417,5 +679,19 @@ export function createCarPhysics(initialStats = BASE_CAR_STATS) {
     return state;
   }
 
-  return { setInput, step, getLastCollision, getState, applyStats, reset };
+  return {
+    setInput,
+    step,
+    getLastCollision,
+    getState,
+    applyStats,
+    reset,
+    setTransmissionMode,
+    getTransmissionMode,
+    shiftUp,
+    shiftDown,
+    setFrozen,
+    isFrozen,
+    applySpeedBoost,
+  };
 }

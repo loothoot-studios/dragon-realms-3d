@@ -176,7 +176,12 @@
 
     async function executeAll() {
       const importErrors = [];
-      const modules = ['./physics.test.js', './chunks.test.js'];
+      const modules = [
+        './physics.test.js',
+        './chunks.test.js',
+        './race.test.js',
+        './ai_audio.test.js',
+      ];
 
       for (let i = 0; i < modules.length; i++) {
         try {

@@ -153,3 +153,115 @@ export function resolveCarCollisions(state, carRadius, mass, colliders, count, o
     }
   }
 }
+
+/**
+ * Recomputes derived longitudinal/lateral speed and drift angle from world velocity and heading.
+ * @param {object} st - Mutable CarState.
+ */
+function syncCarKinematics(st) {
+  const fx = -Math.sin(st.heading);
+  const fz = -Math.cos(st.heading);
+  const rx = Math.cos(st.heading);
+  const rz = -Math.sin(st.heading);
+  const vx = st.velocity.x;
+  const vz = st.velocity.z;
+
+  const fwd = vx * fx + vz * fz;
+  const lat = vx * rx + vz * rz;
+  const spd = Math.hypot(vx, vz);
+
+  st.forwardSpeed = fwd;
+  st.lateralSpeed = lat;
+  st.speed = spd;
+  st.driftAngle = spd > 1.5 && Math.abs(fwd) > 0.8 ? Math.atan2(lat, Math.abs(fwd)) : 0;
+}
+
+/**
+ * Resolves a 2D circular collision between two active vehicles (zero allocations).
+ * Respects frozen grid states, separates overlap, and exchanges normal momentum.
+ * @param {object} stateA - Car A mutable CarState.
+ * @param {number} radiusA - Car A collision radius (m).
+ * @param {number} massA - Car A mass (kg).
+ * @param {boolean} frozenA - Whether Car A is frozen.
+ * @param {object} stateB - Car B mutable CarState.
+ * @param {number} radiusB - Car B collision radius (m).
+ * @param {number} massB - Car B mass (kg).
+ * @param {boolean} frozenB - Whether Car B is frozen.
+ * @param {{ hit: boolean, impulse: number, nx: number, nz: number }} outResult - Preallocated output (normal B -> A).
+ * @returns {boolean} True if an overlap was detected and resolved.
+ */
+export function resolveCarToCarCollision(
+  stateA,
+  radiusA,
+  massA,
+  frozenA,
+  stateB,
+  radiusB,
+  massB,
+  frozenB,
+  outResult
+) {
+  outResult.hit = false;
+  outResult.impulse = 0;
+  outResult.nx = 0;
+  outResult.nz = 0;
+
+  if (frozenA && frozenB) return false;
+
+  const dx = stateA.position.x - stateB.position.x;
+  const dz = stateA.position.z - stateB.position.z;
+  const sumR = radiusA + radiusB;
+  const distSq = dx * dx + dz * dz;
+
+  if (distSq >= sumR * sumR) return false;
+
+  let nx = 0;
+  let nz = 1;
+  let pen = sumR;
+  if (distSq > 1e-10) {
+    const dist = Math.sqrt(distSq);
+    nx = dx / dist;
+    nz = dz / dist;
+    pen = sumR - dist;
+  }
+
+  const invMA = frozenA ? 0 : 1 / (massA > 1 ? massA : 1280);
+  const invMB = frozenB ? 0 : 1 / (massB > 1 ? massB : 1280);
+  const invSum = invMA + invMB;
+  if (invSum <= 0) return false;
+
+  const shareA = invMA / invSum;
+  const shareB = invMB / invSum;
+
+  stateA.position.x += nx * pen * shareA;
+  stateA.position.z += nz * pen * shareA;
+  stateB.position.x -= nx * pen * shareB;
+  stateB.position.z -= nz * pen * shareB;
+
+  const rvx = stateA.velocity.x - stateB.velocity.x;
+  const rvz = stateA.velocity.z - stateB.velocity.z;
+  const relVn = rvx * nx + rvz * nz;
+
+  let impulse = 0;
+  if (relVn < 0) {
+    const restitution = 0.32;
+    impulse = (-(1 + restitution) * relVn) / invSum;
+    if (!frozenA) {
+      stateA.velocity.x += impulse * invMA * nx;
+      stateA.velocity.z += impulse * invMA * nz;
+    }
+    if (!frozenB) {
+      stateB.velocity.x -= impulse * invMB * nx;
+      stateB.velocity.z -= impulse * invMB * nz;
+    }
+  }
+
+  if (!frozenA) syncCarKinematics(stateA);
+  if (!frozenB) syncCarKinematics(stateB);
+
+  outResult.hit = true;
+  outResult.impulse = impulse;
+  outResult.nx = nx;
+  outResult.nz = nz;
+  return true;
+}

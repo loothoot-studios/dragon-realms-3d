@@ -334,7 +334,9 @@ export function isMainModule(metaUrl) {
 
 if (isMainModule(import.meta.url)) {
   const args = process.argv.slice(2);
-  const targets = args.length > 0 ? args : ['./physics.test.js', './chunks.test.js'];
+  const targets = args.length > 0
+    ? args
+    : ['./physics.test.js', './chunks.test.js', './race.test.js', './ai_audio.test.js'];
   (async () => {
     for (let i = 0; i < targets.length; i++) {
       const target = targets[i].startsWith('.') ? targets[i] : './' + targets[i].replace(/^tests\//, '');

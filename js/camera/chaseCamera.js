@@ -135,6 +135,7 @@ export function createChaseCamera(options = {}) {
   let unsubCollision = null;
   let unsubRespawn = null;
   let unsubRaceStart = null;
+  let unsubDragShift = null;
 
   let baseFov = 62;
   let maxFov = 78;
@@ -144,6 +145,7 @@ export function createChaseCamera(options = {}) {
   let wallPullT = 1;
   let shakeStrength = 0;
   let shakeTime = 0;
+  let dragFovPunch = 0;
   let prevCarNitro = 1;
   let lastAppliedFov = -1;
 
@@ -313,6 +315,13 @@ export function createChaseCamera(options = {}) {
       unsubRaceStart = ctx.bus.on(EVENTS.RACE_START, () => {
         reset();
       });
+      unsubDragShift = ctx.bus.on(EVENTS.DRAG_SHIFT, (payload) => {
+        if (!payload || payload.rating !== 'perfect') return;
+        const playerCar = typeof ctx?.getSystem === 'function' ? ctx.getSystem('playerCar') : null;
+        if (payload.carId && playerCar && playerCar.id && payload.carId !== playerCar.id) return;
+        triggerShake(0.14);
+        dragFovPunch = 3.2;
+      });
     }
   }
 
@@ -391,9 +400,14 @@ export function createChaseCamera(options = {}) {
     currLookPos.y += (targetLookY - currLookPos.y) * lookBlend;
     currLookPos.z += (targetLookZ - currLookPos.z) * lookBlend;
 
-    // 4. Dynamic FOV between BASE_FOV and MAX_FOV.
+    // 4. Dynamic FOV between BASE_FOV and MAX_FOV (including decaying Drag perfect-shift punch).
+    if (dragFovPunch > 0.01) {
+      dragFovPunch *= Math.exp(-5.5 * dt);
+    } else {
+      dragFovPunch = 0;
+    }
     const fovNorm = speedNorm * 0.78 + (nitroFiring ? 0.22 : 0);
-    const targetFov = clamp(baseFov + (maxFov - baseFov) * fovNorm, baseFov, maxFov);
+    const targetFov = clamp(baseFov + (maxFov - baseFov) * fovNorm + dragFovPunch, baseFov, maxFov);
     currFov += (targetFov - currFov) * (1 - Math.exp(-5.5 * dt));
 
     // 5. Damped impact shake.
@@ -448,6 +462,7 @@ export function createChaseCamera(options = {}) {
     if (unsubCollision) { unsubCollision(); unsubCollision = null; }
     if (unsubRespawn) { unsubRespawn(); unsubRespawn = null; }
     if (unsubRaceStart) { unsubRaceStart(); unsubRaceStart = null; }
+    if (unsubDragShift) { unsubDragShift(); unsubDragShift = null; }
     colliderScratch.length = 0;
     ctx = null;
   }
